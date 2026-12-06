@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>智慧仓库 · 运营大屏</title>
+<title>智慧仓库 · 运营大屏（高性能流式免Python版）</title>
 <style>
 :root{--bg:#070f1d;--panel:#0d1b31;--line:#1d3a66;--txt:#d9e6f5;--sub:#7d90aa;--acc:#3d8bff;--green:#25c07f;--yellow:#f0b429;--purple:#a06bff}
 body.light{--bg:#f2f5f9;--panel:#fff;--line:#e4e9f2;--txt:#22303f;--sub:#8b98a9}
@@ -90,6 +90,29 @@ body.light .stage{background:#e9eff7}
 body.light .card3{background:rgba(255,255,255,.96);color:var(--txt);box-shadow:0 6px 20px rgba(15,23,42,.12)}
 body.light .card3 .chd,body.light .card3 .b0{color:var(--txt)}
 
+
+/* ===== 纯前端本地导入与缓存控制样式 ===== */
+.btn.imp{border-color:#25c07f;color:#25c07f;background:rgba(37,192,127,.12);font-weight:700}
+.btn.imp:hover{background:rgba(37,192,127,.24)}
+.btn.warn{border-color:#f0b429;color:#f0b429;background:rgba(240,180,41,.10)}
+.btn.warn:hover{background:rgba(240,180,41,.22)}
+#dropMask{position:fixed;inset:0;background:rgba(7,15,29,.88);border:3px dashed #3d8bff;z-index:9999;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#fff;font-size:20px;font-weight:700;pointer-events:none}
+#dropMask span{font-size:13px;color:#8fb2d8;font-weight:400}
+#toastMsg{position:fixed;right:16px;bottom:16px;z-index:9998;background:rgba(13,27,49,.96);border:1px solid #3d8bff;color:#eaf4ff;padding:10px 14px;border-radius:8px;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.45);display:none;max-width:420px;line-height:1.5}
+
+/* ===== 高性能流式导入进度面板与日期窗口选择器 ===== */
+#impModal{position:fixed;right:16px;bottom:16px;z-index:9999;width:400px;max-width:calc(100vw - 32px);
+  background:rgba(13,27,49,.97);border:1px solid #3d8bff;border-radius:10px;padding:12px 14px;
+  color:#eaf4ff;box-shadow:0 10px 28px rgba(0,0,0,.55);display:none;font-size:12px}
+body.light #impModal{background:rgba(255,255,255,.98);color:#22303f;box-shadow:0 10px 28px rgba(15,23,42,.18)}
+#impModal .im-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:700;gap:8px}
+#impModal .im-bar{height:8px;background:rgba(255,255,255,.10);border-radius:4px;overflow:hidden;margin:6px 0}
+body.light #impModal .im-bar{background:#e6ecf5}
+#impModal .im-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#25c07f,#3d8bff);transition:width .16s}
+#impModal .im-sub{font-size:11px;color:#8fb2d8;word-break:break-all;line-height:1.5;min-height:18px}
+body.light #impModal .im-sub{color:#5c6f84}
+#impModal .im-act{display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px}
+.imp-opt{font-size:11px;padding:3px 6px;border-radius:5px;border:1px solid var(--line);background:var(--panel);color:var(--txt);cursor:pointer}
 </style>
 </head>
 <body>
@@ -105,8 +128,26 @@ body.light .card3 .chd,body.light .card3 .b0{color:var(--txt)}
     <button class="btn" id="rot">自动旋转</button>
     <button class="btn" id="full">全屏</button>
     <button class="btn" id="theme">浅色</button>
+    <span style="width:1px;height:16px;background:var(--line);margin:0 2px"></span>
+    <select class="imp-opt" id="impDays" title="限制仅解析最近 N 天以提速（历史多月数据可切换为全部日期）"><option value="30" selected>近30天</option><option value="60">近60天</option><option value="90">近90天</option><option value="0">全部日期</option></select>
+    <button class="btn imp" id="btnImpDir" title="流式增量导入整个文件夹（自动跳过未变更历史文件，不卡顿）">导入文件夹</button>
+    <button class="btn imp" id="btnImpFiles" title="选择一个或多个库存/流水 .xlsx 文件">导入Excel</button>
+    <button class="btn warn" id="btnClearCache" title="清除浏览器本地缓存并恢复内置快照">清空缓存</button>
+    <input type="file" id="inpDir" webkitdirectory directory multiple style="display:none">
+    <input type="file" id="inpFiles" accept=".xlsx" multiple style="display:none">
   </div>
 </header>
+<div id="dropMask">松开鼠标立即导入并解析 Excel 文件<span>自动识别库存表与流水表，并持久化保存至当前浏览器</span></div>
+<div id="toastMsg"></div>
+<div id="impModal">
+  <div class="im-hd"><span id="impTitle">正在流式解析数据...</span><span id="impPct">0%</span></div>
+  <div class="im-bar"><i id="impFill"></i></div>
+  <div class="im-sub" id="impSub">准备中...</div>
+  <div class="im-act">
+    <span id="impStat" style="font-size:11px;color:#7d90aa"></span>
+    <button class="btn warn" id="btnCancelImp">停止导入</button>
+  </div>
+</div>
 
 <div class="wrap" id="wrap">
   <div class="kpis" id="kpis"></div>
@@ -1202,46 +1243,1143 @@ body.light .card3 .chd,body.light .card3 .b0{color:var(--txt)}
 } )();
 
 </script>
-<script>
-/* 外置数据加载：动态注入同目录 dashboard-data.js 并附时间戳，强制刷新读最新（破缓存）。
-   document.write 在文档解析阶段同步执行，保证 window.INVENTORY_DATA 在后续渲染逻辑前就绪。 */
-(function(){
-  document.write('<scr' + 'ipt src="dashboard-data.js?t=' + Date.now() + '"><\/scr' + 'ipt>');
-})();
-</script>
-<script>
-var EMBEDDED = {"dataDate": "2026-11-27", "genTime": "2026-11-27 12:53", "sourceFiles": ["RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_0_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_1_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_2_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_3_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_4_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_5_3.xlsx"], "total": {"qty": 2840120, "avail": 2358474, "lock": 27392, "sku": 155556, "bins": 147465, "zones": 12}, "zones": [{"k": "YC", "floor": "f1", "name": "A3", "sku": 18750, "bins": 14407, "qty": 876183, "avail": 803630, "lock": 8831, "aisles": 50, "topCat": "Beauty"}, {"k": "YD", "floor": "f1", "name": "A3", "sku": 15309, "bins": 11735, "qty": 650251, "avail": 583998, "lock": 7402, "aisles": 49, "topCat": "Beauty"}, {"k": "YB", "floor": "f1", "name": "A4", "sku": 31229, "bins": 20073, "qty": 360643, "avail": 299520, "lock": 4532, "aisles": 50, "topCat": "Beauty"}, {"k": "YF", "floor": "f1", "name": "A1", "sku": 34295, "bins": 21252, "qty": 276743, "avail": 215954, "lock": 3020, "aisles": 54, "topCat": "Beauty"}, {"k": "YA", "floor": "f1", "name": "A4", "sku": 18081, "bins": 11709, "qty": 200232, "avail": 167382, "lock": 1503, "aisles": 50, "topCat": "Beauty"}, {"k": "YE", "floor": "f1", "name": "A1", "sku": 29496, "bins": 18170, "qty": 164920, "avail": 136158, "lock": 1785, "aisles": 54, "topCat": "Beauty"}, {"k": "YJ", "floor": "f2", "name": "A7", "sku": 18652, "bins": 12565, "qty": 79636, "avail": 39645, "lock": 0, "aisles": 41, "topCat": "Beauty"}, {"k": "YK", "floor": "f2", "name": "A6", "sku": 18785, "bins": 12954, "qty": 79201, "avail": 38193, "lock": 85, "aisles": 46, "topCat": "Beauty"}, {"k": "YL", "floor": "f2", "name": "A6", "sku": 18327, "bins": 13087, "qty": 79016, "avail": 37845, "lock": 22, "aisles": 46, "topCat": "Beauty"}, {"k": "YI", "floor": "f2", "name": "A7", "sku": 15551, "bins": 10675, "qty": 66110, "avail": 30992, "lock": 4, "aisles": 41, "topCat": "Beauty"}, {"k": "YM", "floor": "f1", "name": "A1", "sku": 931, "bins": 828, "qty": 4536, "avail": 4530, "lock": 0, "aisles": 5, "topCat": "Hobbies & Collections"}, {"k": "YZ", "floor": "f2", "name": "差异/异常区", "sku": 438, "bins": 10, "qty": 2649, "avail": 627, "lock": 208, "aisles": 1, "topCat": "Mom & Baby"}], "categories": [{"name": "Beauty", "qty": 667304, "sku": 29580}, {"name": "Fashion Accessories", "qty": 500441, "sku": 20471}, {"name": "Home & Living", "qty": 333585, "sku": 18063}, {"name": "Audio", "qty": 127968, "sku": 8736}, {"name": "Watches", "qty": 120738, "sku": 5575}, {"name": "Mobile & Gadgets", "qty": 114491, "sku": 7133}, {"name": "Mom & Baby", "qty": 108644, "sku": 4859}, {"name": "Sports & Outdoors", "qty": 101849, "sku": 7845}, {"name": "Women Clothes", "qty": 86584, "sku": 4428}, {"name": "Spare Parts and Accessories for Vehicles", "qty": 76497, "sku": 4084}, {"name": "Stationery", "qty": 73138, "sku": 5340}, {"name": "Home Appliances", "qty": 68671, "sku": 4793}, {"name": "Health", "qty": 68521, "sku": 3889}, {"name": "Baby & Kids Fashion", "qty": 65711, "sku": 3782}, {"name": "Hobbies & Collections", "qty": 58226, "sku": 5704}], "topSkus": [{"name": "Super Wet Soft Slow Rebound Butter Bar, Squishy Toy for Mood Relief, S", "qty": 21293}, {"name": "Precision Fit Facial Lymph Brush, Ergonomic Massager for Fatigue Relie", "qty": 8196}, {"name": "Day & Night Driving Glasses | UV Protection Anti-Glare HD Vision for O", "qty": 6277}, {"name": "Wood Handle Fruit Vegetable Peeler, Stainless Steel Kitchen Peeling Kn", "qty": 5911}, {"name": "20g Freckle Cream for Face,  Melasma Dark Spots Wrinkles Blemishes (fr", "qty": 5414}, {"name": "One Box 60Pcs Balloon Tape, Transparent Removable Double Sided Adhesiv", "qty": 5384}, {"name": "Universal Strong Shoe Glue - Waterproof Adhesive for Quick Shoe Repair", "qty": 4685}, {"name": "Three-Color Concealer Palette Long-Lasting Waterproof Makeup for Face ", "qty": 4654}, {"name": "Zircon Earrings Korean Style Geometric Ear Clips Minimalist Niche Desi", "qty": 4636}, {"name": "Alloy Eight Point Star Earrings for Women Zircon Luxury Fashion Jewelr", "qty": 4622}, {"name": "4 Points Eyebrow Pencil 4 Tip Liquid Brow Tattoo Pen Makeup Pen Waterp", "qty": 4553}, {"name": "DIY Lash Eyelash Comic Style Reusable Single D-Shaped Curled False Eye", "qty": 4233}, {"name": "Carbon Fiber RFID Wallet - Auto Pop-Up Card Holder With Anti-Theft Pro", "qty": 3712}, {"name": "Y2K Star Hairpins - 28PCS Cute Side Bang Clips Kids Hair Barrettes For", "qty": 3700}, {"name": "GECOMO Tip Slant Tweezer – Stainless Steel Precision Tweezers For Eyeb", "qty": 3687}]};
-var D = (function(){
-  var base = EMBEDDED;
-  var D0 = {
-    dataDate: base.dataDate, genTime: base.genTime, sourceFiles: base.sourceFiles,
-    total: base.total, zones: base.zones, categories: base.categories,
-    topSkus: base.topSkus, flows: base.flows
-  };
-  var inv = (window.INVENTORY_DATA && window.INVENTORY_DATA.zones) ? window.INVENTORY_DATA : null;
-  var dd  = (window.DASHBOARD_DATA && window.DASHBOARD_DATA.rows && window.DASHBOARD_DATA.rows.length) ? window.DASHBOARD_DATA : null;
 
-  if (inv) {
-    D0.dataDate = inv.dataDate || base.dataDate;
-    D0.genTime  = inv.genTime || inv.updated || base.genTime;
-    D0.total    = inv.total || base.total;
-    D0.zones    = inv.zones;
-    D0.categories = inv.categories || base.categories;
-    D0.topSkus  = inv.topSkus || base.topSkus;
-    D0.flows    = inv.flows || base.flows;
-    D0.liveFile = inv.liveFile || ('本机服务 ' + (inv.dataDate || ''));
-    D0.liveUpdated = inv.liveUpdated || inv.updated || '实时';
-    return D0;
+<script>
+/* ================= 1. 内置初始快照（首次无本地缓存时兜底） ================= */
+var EMBEDDED = {"dataDate": "2026-11-27", "genTime": "2026-11-27 12:53", "sourceFiles": ["RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_0_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_1_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_2_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_3_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_4_3.xlsx", "RC2026112700079169_CNH_ON-HAND_INVENTORY_MAP_5_3.xlsx"], "total": {"qty": 2840120, "avail": 2358474, "lock": 27392, "sku": 155556, "bins": 147465, "zones": 12}, "zones": [{"k": "YC", "floor": "f1", "name": "A3", "sku": 18750, "bins": 14407, "qty": 876183, "avail": 803630, "lock": 8831, "aisles": 50, "topCat": "Beauty"}, {"k": "YD", "floor": "f1", "name": "A3", "sku": 15309, "bins": 11735, "qty": 650251, "avail": 583998, "lock": 7402, "aisles": 49, "topCat": "Beauty"}, {"k": "YB", "floor": "f1", "name": "A4", "sku": 31229, "bins": 20073, "qty": 360643, "avail": 299520, "lock": 4532, "aisles": 50, "topCat": "Beauty"}, {"k": "YF", "floor": "f1", "name": "A1", "sku": 34295, "bins": 21252, "qty": 276743, "avail": 215954, "lock": 3020, "aisles": 54, "topCat": "Beauty"}, {"k": "YA", "floor": "f1", "name": "A4", "sku": 18081, "bins": 11709, "qty": 200232, "avail": 167382, "lock": 1503, "aisles": 50, "topCat": "Beauty"}, {"k": "YE", "floor": "f1", "name": "A1", "sku": 29496, "bins": 18170, "qty": 164920, "avail": 136158, "lock": 1785, "aisles": 54, "topCat": "Beauty"}, {"k": "YJ", "floor": "f2", "name": "A7", "sku": 18652, "bins": 12565, "qty": 79636, "avail": 39645, "lock": 0, "aisles": 41, "topCat": "Beauty"}, {"k": "YK", "floor": "f2", "name": "A6", "sku": 18785, "bins": 12954, "qty": 79201, "avail": 38193, "lock": 85, "aisles": 46, "topCat": "Beauty"}, {"k": "YL", "floor": "f2", "name": "A6", "sku": 18327, "bins": 13087, "qty": 79016, "avail": 37845, "lock": 22, "aisles": 46, "topCat": "Beauty"}, {"k": "YI", "floor": "f2", "name": "A7", "sku": 15551, "bins": 10675, "qty": 66110, "avail": 30992, "lock": 4, "aisles": 41, "topCat": "Beauty"}, {"k": "YM", "floor": "f1", "name": "A1", "sku": 931, "bins": 828, "qty": 4536, "avail": 4530, "lock": 0, "aisles": 5, "topCat": "Hobbies & Collections"}, {"k": "YZ", "floor": "f2", "name": "差异/异常区", "sku": 438, "bins": 10, "qty": 2649, "avail": 627, "lock": 208, "aisles": 1, "topCat": "Mom & Baby"}], "categories": [{"name": "Beauty", "qty": 667304, "sku": 29580}, {"name": "Fashion Accessories", "qty": 500441, "sku": 20471}, {"name": "Home & Living", "qty": 333585, "sku": 18063}, {"name": "Audio", "qty": 127968, "sku": 8736}, {"name": "Watches", "qty": 120738, "sku": 5575}, {"name": "Mobile & Gadgets", "qty": 114491, "sku": 7133}, {"name": "Mom & Baby", "qty": 108644, "sku": 4859}, {"name": "Sports & Outdoors", "qty": 101849, "sku": 7845}, {"name": "Women Clothes", "qty": 86584, "sku": 4428}, {"name": "Spare Parts and Accessories for Vehicles", "qty": 76497, "sku": 4084}, {"name": "Stationery", "qty": 73138, "sku": 5340}, {"name": "Home Appliances", "qty": 68671, "sku": 4793}, {"name": "Health", "qty": 68521, "sku": 3889}, {"name": "Baby & Kids Fashion", "qty": 65711, "sku": 3782}, {"name": "Hobbies & Collections", "qty": 58226, "sku": 5704}], "topSkus": [{"name": "Super Wet Soft Slow Rebound Butter Bar, Squishy Toy for Mood Relief, S", "qty": 21293}, {"name": "Precision Fit Facial Lymph Brush, Ergonomic Massager for Fatigue Relie", "qty": 8196}, {"name": "Day & Night Driving Glasses | UV Protection Anti-Glare HD Vision for O", "qty": 6277}, {"name": "Wood Handle Fruit Vegetable Peeler, Stainless Steel Kitchen Peeling Kn", "qty": 5911}, {"name": "20g Freckle Cream for Face,  Melasma Dark Spots Wrinkles Blemishes (fr", "qty": 5414}, {"name": "One Box 60Pcs Balloon Tape, Transparent Removable Double Sided Adhesiv", "qty": 5384}, {"name": "Universal Strong Shoe Glue - Waterproof Adhesive for Quick Shoe Repair", "qty": 4685}, {"name": "Three-Color Concealer Palette Long-Lasting Waterproof Makeup for Face ", "qty": 4654}, {"name": "Zircon Earrings Korean Style Geometric Ear Clips Minimalist Niche Desi", "qty": 4636}, {"name": "Alloy Eight Point Star Earrings for Women Zircon Luxury Fashion Jewelr", "qty": 4622}, {"name": "4 Points Eyebrow Pencil 4 Tip Liquid Brow Tattoo Pen Makeup Pen Waterp", "qty": 4553}, {"name": "DIY Lash Eyelash Comic Style Reusable Single D-Shaped Curled False Eye", "qty": 4233}, {"name": "Carbon Fiber RFID Wallet - Auto Pop-Up Card Holder With Anti-Theft Pro", "qty": 3712}, {"name": "Y2K Star Hairpins - 28PCS Cute Side Bang Clips Kids Hair Barrettes For", "qty": 3700}, {"name": "GECOMO Tip Slant Tweezer – Stainless Steel Precision Tweezers For Eyeb", "qty": 3687}]};
+
+function showToast(msg, durationMs) {
+  var el = document.getElementById('toastMsg');
+  if (!el) return;
+  el.innerHTML = msg;
+  el.style.display = 'block';
+  clearTimeout(showToast._timer);
+  if (durationMs !== 0) {
+    showToast._timer = setTimeout(function() { el.style.display = 'none'; }, durationMs || 4200);
+  }
+}
+
+/* ================= 2. 浏览器 IndexedDB 本地持久化（v4 自动失效旧脏缓存） ================= */
+var LocalStore = (function() {
+  var DB_NAME = 'SmartWarehouseDB_v4', STORE = 'payloads', KEY = 'latest_dashboard', FKEY = 'file_sigs';
+  function openDB() {
+    return new Promise(function(resolve, reject) {
+      var req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = function(e) {
+        var db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      };
+      req.onsuccess = function(e) { resolve(e.target.result); };
+      req.onerror = function(e) { reject(e.target.error); };
+    });
+  }
+  function putItem(k, v) {
+    return openDB().then(function(db) {
+      return new Promise(function(resolve, reject) {
+        var tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).put(v, k);
+        tx.oncomplete = function() { resolve(); };
+        tx.onerror = function(e) { reject(e.target.error); };
+      });
+    });
+  }
+  function getItem(k) {
+    return openDB().then(function(db) {
+      return new Promise(function(resolve) {
+        var tx = db.transaction(STORE, 'readonly');
+        var req = tx.objectStore(STORE).get(k);
+        req.onsuccess = function() { resolve(req.result || null); };
+        req.onerror = function() { resolve(null); };
+      });
+    }).catch(function() { return null; });
+  }
+  return {
+    save: function(data) { return putItem(KEY, data); },
+    load: function() { return getItem(KEY); },
+    saveFileSigs: function(sigs) { return putItem(FKEY, sigs); },
+    loadFileSigs: function() { return getItem(FKEY).then(function(r) { return r || {}; }); },
+    clear: function() {
+      return openDB().then(function(db) {
+        return new Promise(function(resolve) {
+          var tx = db.transaction(STORE, 'readwrite');
+          var st = tx.objectStore(STORE);
+          st.delete(KEY);
+          st.delete(FKEY);
+          tx.oncomplete = function() { resolve(); };
+        });
+      }).catch(function() {});
+    }
+  };
+})();
+
+/* ================= 3. 高性能多核流式 XLSX 解析引擎（严格对齐 server_8.py 规则） ================= */
+var BrowserXlsxEngine = (function() {
+  var activeWorkers = [];
+  var isCancelled = false;
+
+  // ── 规则 1：日期提取与目录角色识别（对齐 server_8.py collect_date_sources） ──
+  var RE_YEAR_MONTH = /(?:(20\d{2})|(?<!\d)(\d{2}))\s*年\s*(\d{1,2})\s*月/;
+  var RE_DATE_SEP   = /(20\d{2})[.\-/年](\d{1,2})[.\-/月](\d{1,2})(?!\d)/;
+  var RE_DATE_8DIG  = /(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/;
+  var RE_DATE_YY    = /(?<!\d)(\d{2})[.\-/年](\d{1,2})[.\-/月](\d{1,2})(?!\d)/;
+  var RE_DATE_SHORT = /(?<!\d)(\d{1,2})[.\-/月](\d{1,2})(?!\d)/;
+
+  function inferYearFromName(name, defaultYear) {
+    var m = RE_YEAR_MONTH.exec(name);
+    if (m) {
+      if (m[1]) return parseInt(m[1], 10);
+      if (m[2]) return 2000 + parseInt(m[2], 10);
+    }
+    return defaultYear;
   }
 
-  if (dd) {
-    // 库区库存明细：按日·逐通道真实指标（server.py 输出 dd.dailyChannels）
+  function parseFolderDate(name, defaultYear) {
+    var m = RE_DATE_SEP.exec(name);
+    if (m) {
+      var y1 = parseInt(m[1], 10), mo1 = parseInt(m[2], 10), d1 = parseInt(m[3], 10);
+      if (mo1 >= 1 && mo1 <= 12 && d1 >= 1 && d1 <= 31) {
+        return y1 + '-' + String(mo1).padStart(2, '0') + '-' + String(d1).padStart(2, '0');
+      }
+    }
+    var m8 = RE_DATE_8DIG.exec(name);
+    if (m8) {
+      return m8[1] + '-' + m8[2] + '-' + m8[3];
+    }
+    var myy = RE_DATE_YY.exec(name);
+    if (myy) {
+      var y2 = 2000 + parseInt(myy[1], 10), mo2 = parseInt(myy[2], 10), d2 = parseInt(myy[3], 10);
+      if (mo2 >= 1 && mo2 <= 12 && d2 >= 1 && d2 <= 31) {
+        return y2 + '-' + String(mo2).padStart(2, '0') + '-' + String(d2).padStart(2, '0');
+      }
+    }
+    var ms = RE_DATE_SHORT.exec(name);
+    if (ms) {
+      var mo3 = parseInt(ms[1], 10), d3 = parseInt(ms[2], 10);
+      if (mo3 >= 1 && mo3 <= 12 && d3 >= 1 && d3 <= 31) {
+        return defaultYear + '-' + String(mo3).padStart(2, '0') + '-' + String(d3).padStart(2, '0');
+      }
+    }
+    return null;
+  }
+
+  // 自顶向下逐级扫描目录：目录日期优先继承，文件名仅作兜底；识别 库存数据 / 流水 目录角色
+  function inspectPathMeta(relPath) {
+    var rawParts = String(relPath || '').split(/[\\/]/).filter(Boolean);
+    if (!rawParts.length) return { skip: true };
+
+    for (var i = 0; i < rawParts.length; i++) {
+      var seg = rawParts[i];
+      if (seg.startsWith('.') || seg.startsWith('~$')) return { skip: true };
+    }
+
+    var fileName = rawParts[rawParts.length - 1];
+    if (!fileName.toLowerCase().endsWith('.xlsx')) return { skip: true };
+
+    var curYear = 2026;
+    var inheritedDate = null;
+    var role = 'auto';
+
+    for (var j = 0; j < rawParts.length - 1; j++) {
+      var dirName = rawParts[j];
+      var lowDir = dirName.toLowerCase();
+      if (dirName === '流水' || dirName.indexOf('流水') >= 0 || lowDir === 'flow') {
+        role = 'flow';
+      } else if (dirName === '库存数据' || dirName.indexOf('库存') >= 0 || lowDir === 'inventory') {
+        role = 'inv';
+      }
+      curYear = inferYearFromName(dirName, curYear);
+      var dk = parseFolderDate(dirName, curYear);
+      if (dk) inheritedDate = dk;
+    }
+
+    var finalDate = inheritedDate || parseFolderDate(fileName, curYear);
+    return {
+      skip: false,
+      date: finalDate,
+      role: role,
+      fileName: fileName
+    };
+  }
+
+  // ── 规则 2 & 3：纯函数流式解析内核（可注入多核 Blob Worker，或回退主线程时间片模式） ──
+  function createStreamingCore(isWorker) {
+    // 严格对齐 server_8.py 列号 (0-based)
+    var COL_SKU = 2;      // C
+    var COL_ONHAND = 7;   // H
+    var COL_PRE = 9;      // J
+    var COL_AVAIL = 10;   // K
+    var COL_LOC = 14;     // O
+    var COL_ZONE = 17;    // R
+    var INV_NEEDED = { 2:1, 7:1, 9:1, 10:1, 14:1, 17:1 };
+
+    var FLOW_COL_TYPE = 1;  // B
+    var FLOW_COL_LOC = 20;  // U
+    var FLOW_COL_QTY = 26;  // AA
+
+    var ZONE_MAP = {
+      YE: "A1区", YF: "A1区", YM: "A1区",
+      YC: "A3区", YD: "A3区",
+      YA: "A4区", YB: "A4区",
+      YL: "A6区", YK: "A6区",
+      YJ: "A7区", YI: "A7区",
+      YZ: "YZ区"
+    };
+    var ZONE_ORDER = ["A1区", "A3区", "A4区", "A6区", "A7区", "YZ区"];
+    var CHANNEL_ORDER = ["YC", "YD", "YB", "YF", "YA", "YE", "YJ", "YK", "YL", "YI", "YM", "YZ"];
+
+    var RE_ZONE_1 = /-(Y[A-Z])(?:-|\d|$)/;
+    var RE_ZONE_2 = /(?:^|[^A-Z])(Y[A-Z])(?:[^A-Z]|$)/;
+    var RE_AISLE  = /-(Y[A-Z])-(\d+)/;
+    var COL_CACHE = Object.create(null);
+
+    // 主线程采用 16ms 时间片让步，避免 setTimeout(0) 高频 4ms 节流
+    var lastYieldAt = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+    function maybeYield() {
+      if (isWorker) return null;
+      var now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+      if (now - lastYieldAt >= 16) {
+        lastYieldAt = now;
+        return new Promise(function(r) { setTimeout(r, 0); });
+      }
+      return null;
+    }
+
+    function fastColIdx(letters) {
+      var hit = COL_CACHE[letters];
+      if (hit !== undefined) return hit;
+      var n = 0;
+      for (var i = 0; i < letters.length; i++) {
+        n = n * 26 + (letters.charCodeAt(i) - 64);
+      }
+      return (COL_CACHE[letters] = n - 1);
+    }
+
+    function decodeXmlEntities(s) {
+      if (!s || s.indexOf('&') < 0) return s;
+      return s.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, function(full, g) {
+        if (g === 'amp') return '&';
+        if (g === 'lt') return '<';
+        if (g === 'gt') return '>';
+        if (g === 'quot') return '"';
+        if (g === 'apos') return "'";
+        if (g.charCodeAt(0) === 35) {
+          var cp = (g.charCodeAt(1) === 120 || g.charCodeAt(1) === 88)
+            ? parseInt(g.slice(2), 16)
+            : parseInt(g.slice(1), 10);
+          return isFinite(cp) ? String.fromCodePoint(cp) : full;
+        }
+        return full;
+      });
+    }
+
+    function toNum(v) {
+      if (!v) return 0;
+      if (typeof v === 'number') return isFinite(v) ? v : 0;
+      var n = +v;
+      if (isFinite(n)) return n;
+      n = parseFloat(String(v).replace(/,/g, '').trim());
+      return isFinite(n) ? n : 0;
+    }
+
+    function extractZone(locStr) {
+      var s = String(locStr || '').trim().toUpperCase();
+      if (!s) return null;
+      var m1 = RE_ZONE_1.exec(s);
+      if (m1) return m1[1];
+      var m2 = RE_ZONE_2.exec(s);
+      return m2 ? m2[1] : null;
+    }
+
+    // 读取 ZIP 中央目录索引，仅定位 sharedStrings.xml 与 sheet*.xml
+    function locateZipEntries(u8, filterFn) {
+      var view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      var eocd = -1;
+      for (var i = u8.length - 22; i >= Math.max(0, u8.length - 65558); i--) {
+        if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+      }
+      if (eocd < 0) throw new Error('无效的 XLSX 文件结构');
+      var cdEntries = view.getUint16(eocd + 10, true);
+      var cdOffset = view.getUint32(eocd + 16, true);
+      var dec = new TextDecoder('utf-8');
+      var p = cdOffset, list = {};
+
+      for (var idx = 0; idx < cdEntries; idx++) {
+        if (p + 46 > u8.length || view.getUint32(p, true) !== 0x02014b50) break;
+        var compMethod = view.getUint16(p + 10, true);
+        var compSize = view.getUint32(p + 20, true);
+        var nameLen = view.getUint16(p + 28, true);
+        var extraLen = view.getUint16(p + 30, true);
+        var commentLen = view.getUint16(p + 32, true);
+        var localHdrOffset = view.getUint32(p + 42, true);
+        var name = dec.decode(u8.subarray(p + 46, p + 46 + nameLen));
+        p += 46 + nameLen + extraLen + commentLen;
+
+        if (filterFn && !filterFn(name)) continue;
+        var lNameLen = view.getUint16(localHdrOffset + 26, true);
+        var lExtraLen = view.getUint16(localHdrOffset + 28, true);
+        var dataStart = localHdrOffset + 30 + lNameLen + lExtraLen;
+        list[name] = { method: compMethod, start: dataStart, size: compSize };
+      }
+      return list;
+    }
+
+    // 增大单次写入块至 2MB，减少异步调度开销
+    async function streamZipEntryText(u8, entry, onChunk, shouldStop) {
+      var slice = u8.subarray(entry.start, entry.start + entry.size);
+      var dec = new TextDecoder('utf-8');
+      if (entry.method === 0) {
+        var CHUNK0 = 2 * 1024 * 1024;
+        for (var off = 0; off < slice.length; off += CHUNK0) {
+          if (shouldStop && shouldStop()) return;
+          var end = Math.min(off + CHUNK0, slice.length);
+          if (onChunk(dec.decode(slice.subarray(off, end), { stream: end < slice.length })) === false) return;
+          var yp0 = maybeYield(); if (yp0) await yp0;
+        }
+        var tail0 = dec.decode();
+        if (tail0) onChunk(tail0);
+      } else if (entry.method === 8) {
+        if (typeof DecompressionStream === 'undefined') {
+          throw new Error('当前浏览器版本过旧，请升级 Chrome / Edge');
+        }
+        var ds = new DecompressionStream('deflate-raw');
+        var writer = ds.writable.getWriter();
+        var reader = ds.readable.getReader();
+        var abortedEarly = false;
+        var writeErr = null;
+
+        var writePromise = (async function() {
+          try {
+            var CHUNK = 2 * 1024 * 1024;
+            for (var off = 0; off < slice.length; off += CHUNK) {
+              if (abortedEarly || (shouldStop && shouldStop())) {
+                try { await writer.abort(); } catch (_) {}
+                return;
+              }
+              await writer.write(slice.subarray(off, Math.min(off + CHUNK, slice.length)));
+            }
+            await writer.close();
+          } catch (e) {
+            writeErr = e;
+          }
+        })();
+
+        try {
+          while (true) {
+            if (shouldStop && shouldStop()) {
+              abortedEarly = true;
+              try { await reader.cancel(); } catch (_) {}
+              break;
+            }
+            var res = await reader.read();
+            if (res.done) break;
+            if (onChunk(dec.decode(res.value, { stream: true })) === false) {
+              abortedEarly = true;
+              try { await reader.cancel(); } catch (_) {}
+              break;
+            }
+            var yp = maybeYield(); if (yp) await yp;
+          }
+          if (!abortedEarly && !(shouldStop && shouldStop())) {
+            var tail = dec.decode();
+            if (tail) onChunk(tail);
+          }
+        } finally {
+          await writePromise;
+        }
+        if (writeErr && !abortedEarly && !(shouldStop && shouldStop())) throw writeErr;
+      }
+    }
+
+    function isTagBoundary(ch) {
+      return ch === '>' || ch === ' ' || ch === '/' || ch === '\t' || ch === '\r' || ch === '\n';
+    }
+
+    // 兼容无前缀 (<si>) 与带命名空间前缀 (<x:si>)
+    function findOpenTag(buf, tagName, fromPos) {
+      var len = buf.length;
+      var tLen = tagName.length;
+      var p = fromPos;
+      while (p < len) {
+        var lt = buf.indexOf('<', p);
+        if (lt < 0) return -1;
+        if (lt + 1 >= len) return -2;
+        var nextCh = buf.charCodeAt(lt + 1);
+        if (nextCh === 47 || nextCh === 63 || nextCh === 33) { p = lt + 2; continue; }
+        var nameStart = lt + 1;
+        var colonLimit = Math.min(len, nameStart + 8);
+        for (var k = nameStart; k < colonLimit; k++) {
+          var cc = buf.charCodeAt(k);
+          if (cc === 58) { nameStart = k + 1; break; }
+          if (cc === 62 || cc === 32 || cc === 47) break;
+        }
+        if (nameStart + tLen >= len) return -2;
+        if (buf.startsWith(tagName, nameStart) && isTagBoundary(buf.charAt(nameStart + tLen))) {
+          return lt;
+        }
+        p = lt + 1;
+      }
+      return -1;
+    }
+
+    function findCloseTag(buf, tagName, fromPos) {
+      var direct = buf.indexOf('</' + tagName + '>', fromPos);
+      if (direct >= 0) return { idx: direct, end: direct + tagName.length + 3 };
+      var p = fromPos;
+      while (true) {
+        var lt = buf.indexOf('</', p);
+        if (lt < 0) return null;
+        var gt = buf.indexOf('>', lt + 2);
+        if (gt < 0) return null;
+        var inner = buf.slice(lt + 2, gt);
+        var colon = inner.indexOf(':');
+        if ((colon >= 0 ? inner.slice(colon + 1) : inner) === tagName) {
+          return { idx: lt, end: gt + 1 };
+        }
+        p = gt + 1;
+      }
+    }
+
+    function extractAllTText(xmlStr) {
+      var out = '', p = 0, len = xmlStr.length;
+      while (p < len) {
+        var open = findOpenTag(xmlStr, 't', p);
+        if (open < 0) break;
+        var gt = xmlStr.indexOf('>', open + 2);
+        if (gt < 0) break;
+        if (xmlStr.charCodeAt(gt - 1) === 47) { p = gt + 1; continue; }
+        var cl = findCloseTag(xmlStr, 't', gt + 1);
+        if (!cl) break;
+        out += xmlStr.slice(gt + 1, cl.idx);
+        p = cl.end;
+      }
+      return decodeXmlEntities(out);
+    }
+
+    // 流式解析 sharedStrings.xml
+    async function parseSharedStringsStream(u8, entry, shouldStop) {
+      if (!entry) return [];
+      var shared = [];
+      var buf = '';
+      await streamZipEntryText(u8, entry, function(chunk) {
+        buf += chunk;
+        var pos = 0;
+        while (true) {
+          var openIdx = findOpenTag(buf, 'si', pos);
+          if (openIdx === -1 || openIdx === -2) { pos = Math.max(pos, buf.length - 12); break; }
+          var gtIdx = buf.indexOf('>', openIdx + 3);
+          if (gtIdx < 0) { pos = openIdx; break; }
+          if (buf.charCodeAt(gtIdx - 1) === 47) {
+            shared.push('');
+            pos = gtIdx + 1;
+            continue;
+          }
+          var cl = findCloseTag(buf, 'si', gtIdx + 1);
+          if (!cl) { pos = openIdx; break; }
+          shared.push(extractAllTText(buf.slice(gtIdx + 1, cl.idx)));
+          pos = cl.end;
+        }
+        if (pos > 0) buf = buf.slice(pos);
+      }, shouldStop);
+      return shared;
+    }
+
+    // 游标指针扫描单行 <c>，非目标列直接跳过
+    function parseRowXmlFast(rowXml, shared, neededSet) {
+      var rowObj = null, autoIdx = 0, pos = 0, len = rowXml.length;
+      while (pos < len) {
+        var openIdx = findOpenTag(rowXml, 'c', pos);
+        if (openIdx < 0) break;
+        var gtIdx = rowXml.indexOf('>', openIdx + 2);
+        if (gtIdx < 0) break;
+        var selfClosed = (rowXml.charCodeAt(gtIdx - 1) === 47);
+
+        var ci = autoIdx;
+        var rAttr = rowXml.indexOf(' r="', openIdx + 2);
+        if (rAttr >= 0 && rAttr < gtIdx) {
+          var ls = rAttr + 4, le = ls;
+          while (le < gtIdx) {
+            var code = rowXml.charCodeAt(le);
+            if (code >= 65 && code <= 90) le++;
+            else break;
+          }
+          if (le > ls) ci = fastColIdx(rowXml.slice(ls, le));
+        }
+        autoIdx = ci + 1;
+
+        if (selfClosed) { pos = gtIdx + 1; continue; }
+
+        var cl = findCloseTag(rowXml, 'c', gtIdx + 1);
+        if (!cl) break;
+
+        if (neededSet && !neededSet[ci]) {
+          pos = cl.end;
+          continue;
+        }
+
+        var tVal = '';
+        var tAttr = rowXml.indexOf(' t="', openIdx + 2);
+        if (tAttr >= 0 && tAttr < gtIdx) {
+          var te = rowXml.indexOf('"', tAttr + 4);
+          if (te > tAttr + 4 && te < gtIdx) tVal = rowXml.slice(tAttr + 4, te);
+        }
+
+        var inner = rowXml.slice(gtIdx + 1, cl.idx);
+        var val = '';
+        if (tVal === 'inlineStr') {
+          val = extractAllTText(inner);
+        } else {
+          var vOpen = findOpenTag(inner, 'v', 0);
+          if (vOpen >= 0) {
+            var vGt = inner.indexOf('>', vOpen + 2);
+            if (vGt > 0 && inner.charCodeAt(vGt - 1) !== 47) {
+              var vCl = findCloseTag(inner, 'v', vGt + 1);
+              if (vCl) {
+                var raw = inner.slice(vGt + 1, vCl.idx);
+                if (tVal === 's') {
+                  var si = parseInt(raw, 10);
+                  val = (si >= 0 && si < shared.length) ? shared[si] : raw;
+                } else if (tVal === 'str') {
+                  val = decodeXmlEntities(raw);
+                } else {
+                  val = raw;
+                }
+              }
+            }
+          }
+        }
+
+        if (val !== '') {
+          if (!rowObj) rowObj = Object.create(null);
+          rowObj[ci] = val;
+        }
+        pos = cl.end;
+      }
+      return rowObj;
+    }
+
+    // 流式解析单张工作表：根据 role 严格执行 server_8.py 库存 / 流水逻辑
+    async function parseSheetStream(u8, entry, shared, role, bucket, shouldStop) {
+      var mode = (role === 'inv') ? 'inv' : (role === 'flow' ? 'flow_seek' : 'auto_seek');
+      var rowIndex = 0;
+      var probeRows = [];
+      var cType = FLOW_COL_TYPE, cQty = FLOW_COL_QTY, cLocDef = FLOW_COL_LOC;
+      var cFrom = null, cTo = null, flowCols = null;
+
+      function handleInvRow(r) {
+        var zRaw = String(r[COL_ZONE] || '').trim().toUpperCase();
+        if (!zRaw) return;
+        var zCompact = zRaw.replace(/\s+/g, '');
+        if (zCompact === 'ZONEID' || zCompact === 'ZONE_ID') return;
+        var zone = ZONE_MAP[zRaw];
+        if (!zone) return;
+
+        var onhandV = toNum(r[COL_ONHAND]);
+        var availV  = toNum(r[COL_AVAIL]);
+        var preV    = toNum(r[COL_PRE]);
+        var sku     = String(r[COL_SKU] || '').trim();
+        var loc     = String(r[COL_LOC] || '').trim();
+
+        var zs = bucket.zones[zone];
+        if (!zs) zs = bucket.zones[zone] = { onhand:0, avail:0, pre:0, skus:new Set(), locs:new Set(), hasInv:false, putaway:0, picking:0 };
+        zs.hasInv = true;
+        zs.onhand += onhandV; zs.avail += availV; zs.pre += preV;
+        if (sku) { zs.skus.add(sku); bucket.allSkus.add(sku); }
+        if (loc) zs.locs.add(loc);
+
+        var cs = bucket.channels[zRaw];
+        if (!cs) cs = bucket.channels[zRaw] = { onhand:0, avail:0, pre:0, skus:new Set(), locs:new Set(), aisles:new Set() };
+        cs.onhand += onhandV; cs.avail += availV; cs.pre += preV;
+        if (sku) cs.skus.add(sku);
+        if (loc) {
+          cs.locs.add(loc);
+          var ma = RE_AISLE.exec(loc.toUpperCase());
+          if (ma) cs.aisles.add(ma[2]);
+        }
+        bucket.totalRows++;
+      }
+
+      function handleFlowRow(r) {
+        var rawType = r[cType], rawQty = r[cQty];
+        if (!rawType || !rawQty) return;
+        var tVal = String(rawType).trim().toUpperCase().replace(/\s+/g, '_');
+        var isPut = (tVal === 'PUT_AWAY');
+        var isPick = (tVal.indexOf('PICK') >= 0) && !isPut;
+        if (!isPut && !isPick) return;
+
+        var checkOrder = isPick ? [cFrom, cLocDef, cTo] : [cTo, cLocDef, cFrom];
+        var zone = null;
+        for (var i = 0; i < checkOrder.length; i++) {
+          var lc = checkOrder[i];
+          if (lc !== null && r[lc]) {
+            var zc = extractZone(r[lc]);
+            if (zc && ZONE_MAP[zc]) { zone = ZONE_MAP[zc]; break; }
+          }
+        }
+        if (!zone) return;
+
+        var qty = Math.abs(toNum(rawQty));
+        if (qty === 0) return;
+
+        var zs = bucket.zones[zone];
+        if (!zs) zs = bucket.zones[zone] = { onhand:0, avail:0, pre:0, skus:new Set(), locs:new Set(), hasInv:false, putaway:0, picking:0 };
+        if (isPut) zs.putaway += qty;
+        else zs.picking += qty;
+        bucket.hasFlow = true;
+      }
+
+      function tryDetectFlowHeader(r) {
+        var keys = Object.keys(r);
+        var txt = '';
+        for (var i = 0; i < keys.length; i++) txt += ' ' + String(r[keys[i]]).toUpperCase();
+        if (txt.indexOf('TRANSACTION TYPE') < 0 && txt.indexOf('TRANSACTIONTYPE') < 0) return false;
+
+        cType = FLOW_COL_TYPE; cQty = FLOW_COL_QTY; cLocDef = FLOW_COL_LOC;
+        cFrom = null; cTo = null;
+        for (var j = 0; j < keys.length; j++) {
+          var ci = parseInt(keys[j], 10);
+          var norm = String(r[ci]).toUpperCase().replace(/[\s_]/g, '');
+          if (norm.indexOf('TRANSACTIONTYPE') >= 0) cType = ci;
+          else if (norm === 'QUANTITY' || norm === 'QTY' || norm === 'ACTUALQTY' || norm === 'ACTUALQUANTITY') cQty = ci;
+          else if (norm === 'FROMLOCATION' || norm === 'FROMLOC' || norm === 'SOURCELOCATION') cFrom = ci;
+          else if (norm === 'TOLOCATION' || norm === 'TOLOC' || norm === 'DESTLOCATION') cTo = ci;
+          else if (norm === 'LOCATION' || norm === 'LOC') cLocDef = ci;
+        }
+        flowCols = Object.create(null);
+        flowCols[cType] = 1;
+        flowCols[cQty] = 1;
+        if (cFrom !== null) flowCols[cFrom] = 1;
+        if (cTo !== null) flowCols[cTo] = 1;
+        if (cLocDef !== null) flowCols[cLocDef] = 1;
+        return true;
+      }
+
+      function onRow(rowInnerXml) {
+        if (mode === 'inv') {
+          var ir = parseRowXmlFast(rowInnerXml, shared, INV_NEEDED);
+          if (ir) handleInvRow(ir);
+          return true;
+        }
+        if (mode === 'flow') {
+          var fr = parseRowXmlFast(rowInnerXml, shared, flowCols);
+          if (fr) handleFlowRow(fr);
+          return true;
+        }
+
+        var r = parseRowXmlFast(rowInnerXml, shared, null);
+        rowIndex++;
+        if (r && tryDetectFlowHeader(r)) {
+          mode = 'flow';
+          probeRows.length = 0;
+          return true;
+        }
+
+        if (mode === 'flow_seek') {
+          if (rowIndex >= 30) return false;
+          return true;
+        }
+
+        if (r) probeRows.push(r);
+        if (rowIndex >= 30) {
+          var looksLikeInv = probeRows.some(function(pr) {
+            var z = String(pr[COL_ZONE] || '').trim().toUpperCase().replace(/\s+/g, '');
+            return z === 'ZONEID' || z === 'ZONE_ID' || !!ZONE_MAP[z];
+          });
+          if (!looksLikeInv) { probeRows.length = 0; return false; }
+          mode = 'inv';
+          for (var k = 0; k < probeRows.length; k++) handleInvRow(probeRows[k]);
+          probeRows.length = 0;
+        }
+        return true;
+      }
+
+      var buf = '';
+      await streamZipEntryText(u8, entry, function(chunk) {
+        buf += chunk;
+        var pos = 0;
+        while (true) {
+          var openIdx = findOpenTag(buf, 'row', pos);
+          if (openIdx === -1 || openIdx === -2) { pos = Math.max(pos, buf.length - 14); break; }
+          var gtIdx = buf.indexOf('>', openIdx + 4);
+          if (gtIdx < 0) { pos = openIdx; break; }
+          if (buf.charCodeAt(gtIdx - 1) === 47) { pos = gtIdx + 1; continue; }
+          var cl = findCloseTag(buf, 'row', gtIdx + 1);
+          if (!cl) { pos = openIdx; break; }
+          var keepGoing = onRow(buf.slice(gtIdx + 1, cl.idx));
+          pos = cl.end;
+          if (keepGoing === false) return false;
+        }
+        if (pos > 0) buf = buf.slice(pos);
+        return true;
+      }, shouldStop);
+
+      if (mode === 'auto_seek' && probeRows.length && !(shouldStop && shouldStop())) {
+        var looksInvTail = probeRows.some(function(pr) {
+          var z = String(pr[COL_ZONE] || '').trim().toUpperCase().replace(/\s+/g, '');
+          return z === 'ZONEID' || z === 'ZONE_ID' || !!ZONE_MAP[z];
+        });
+        if (looksInvTail) {
+          for (var p = 0; p < probeRows.length; p++) handleInvRow(probeRows[p]);
+        }
+        probeRows.length = 0;
+      }
+    }
+
+    async function processOneDay(dayGroup, onFileStart, shouldStop) {
+      var bucket = { zones: {}, channels: {}, allSkus: new Set(), totalRows: 0, invFiles: 0, files: [], hasFlow: false };
+      var failedFiles = [];
+      var daySigs = [];
+
+      for (var i = 0; i < dayGroup.items.length; i++) {
+        if (shouldStop && shouldStop()) return { aborted: true, date: dayGroup.date };
+        var item = dayGroup.items[i];
+        if (onFileStart) onFileStart(dayGroup.date, item.name);
+
+        try {
+          var ab = await item.file.arrayBuffer();
+          if (shouldStop && shouldStop()) return { aborted: true, date: dayGroup.date };
+          var u8 = new Uint8Array(ab);
+          var entries = locateZipEntries(u8, function(name) {
+            return name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(name);
+          });
+          var shared = await parseSharedStringsStream(u8, entries['xl/sharedStrings.xml'], shouldStop);
+          var sheetNames = Object.keys(entries)
+            .filter(function(k) { return /^xl\/worksheets\/sheet\d+\.xml$/.test(k); })
+            .sort(function(a, b) { return parseInt(/\d+/.exec(a)[0], 10) - parseInt(/\d+/.exec(b)[0], 10); });
+
+          var prevRows = bucket.totalRows;
+          for (var s = 0; s < sheetNames.length; s++) {
+            if (shouldStop && shouldStop()) return { aborted: true, date: dayGroup.date };
+            await parseSheetStream(u8, entries[sheetNames[s]], shared, item.role, bucket, shouldStop);
+          }
+          if (item.role === 'inv' || bucket.totalRows > prevRows) bucket.invFiles++;
+          bucket.files.push(item.name);
+          daySigs.push([item.key, item.sig]);
+          shared = null; entries = null; u8 = null; ab = null;
+        } catch (err) {
+          failedFiles.push(item.name + ' (' + (err && err.message ? err.message : '解析失败') + ')');
+        }
+      }
+
+      var zRows = [];
+      ZONE_ORDER.forEach(function(zn) {
+        var zs = bucket.zones[zn];
+        if (!zs) return;
+        var put = Math.round(zs.putaway || 0);
+        var pick = Math.round(zs.picking || 0);
+        if (!zs.hasInv && put === 0 && pick === 0) return;
+        zRows.push({
+          zone: zn,
+          onhand: Math.round(zs.onhand || 0),
+          avail: Math.round(zs.avail || 0),
+          locked: Math.round(zs.pre || 0),
+          sku: zs.skus.size,
+          locs: zs.locs.size,
+          putaway: put,
+          picking: pick
+        });
+      });
+
+      var orderedChs = CHANNEL_ORDER.slice();
+      Object.keys(bucket.channels).sort().forEach(function(k) {
+        if (orderedChs.indexOf(k) < 0) orderedChs.push(k);
+      });
+      var chRows = [];
+      if (bucket.totalRows > 0) {
+        orderedChs.forEach(function(ch) {
+          var cs = bucket.channels[ch];
+          chRows.push({
+            ch: ch,
+            zone: ZONE_MAP[ch] || '',
+            onhand: cs ? Math.round(cs.onhand) : 0,
+            avail: cs ? Math.round(cs.avail) : 0,
+            locked: cs ? Math.round(cs.pre) : 0,
+            sku: cs ? cs.skus.size : 0,
+            bins: cs ? cs.locs.size : 0,
+            locs: cs ? cs.locs.size : 0,
+            aisles: cs ? cs.aisles.size : 0
+          });
+        });
+      }
+
+      return {
+        aborted: false,
+        date: dayGroup.date,
+        totalRows: bucket.totalRows,
+        invFiles: bucket.invFiles,
+        hasFlow: bucket.hasFlow,
+        skuCount: bucket.allSkus.size,
+        zRows: zRows,
+        chRows: chRows,
+        daySigs: daySigs,
+        failedFiles: failedFiles
+      };
+    }
+
+    return { processOneDay: processOneDay };
+  }
+
+  function spawnWorkerPool(poolSize) {
+    return new Promise(function(resolve) {
+      if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || poolSize <= 0) {
+        resolve([]);
+        return;
+      }
+      var workerSrc =
+        'var createStreamingCore = ' + createStreamingCore.toString() + ';\n' +
+        'var core = createStreamingCore(true);\n' +
+        'var stopped = false;\n' +
+        'self.onmessage = async function(e) {\n' +
+        '  var msg = e.data || {};\n' +
+        '  if (msg.cmd === "ping") { self.postMessage({ type: "pong" }); return; }\n' +
+        '  if (msg.cmd === "cancel") { stopped = true; return; }\n' +
+        '  if (msg.cmd !== "day") return;\n' +
+        '  stopped = false;\n' +
+        '  try {\n' +
+        '    var res = await core.processOneDay(msg.dayGroup, function(dt, fname) {\n' +
+        '      self.postMessage({ type: "file", date: dt, fileName: fname });\n' +
+        '    }, function() { return stopped; });\n' +
+        '    self.postMessage({ type: "dayDone", res: res });\n' +
+        '  } catch (err) {\n' +
+        '    self.postMessage({ type: "error", message: (err && err.message) ? err.message : String(err) });\n' +
+        '  }\n' +
+        '};\n';
+
+      var blobUrl = URL.createObjectURL(new Blob([workerSrc], { type: 'application/javascript' }));
+      var first = null, settled = false;
+      function fail() {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (first) { try { first.terminate(); } catch (_) {} }
+        try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+        resolve([]);
+      }
+      var timer = setTimeout(fail, 600);
+      try {
+        first = new Worker(blobUrl);
+        first._blobUrl = blobUrl;
+        first.onmessage = function(ev) {
+          if (ev.data && ev.data.type === 'pong' && !settled) {
+            settled = true;
+            clearTimeout(timer);
+            var pool = [first];
+            for (var i = 1; i < poolSize; i++) {
+              try {
+                var extra = new Worker(blobUrl);
+                extra._blobUrl = blobUrl;
+                pool.push(extra);
+              } catch (_) { break; }
+            }
+            resolve(pool);
+          }
+        };
+        first.onerror = fail;
+        first.postMessage({ cmd: 'ping' });
+      } catch (_) {
+        fail();
+      }
+    });
+  }
+
+  function terminatePool(pool) {
+    var urls = new Set();
+    (pool || []).forEach(function(w) {
+      if (w._blobUrl) urls.add(w._blobUrl);
+      try { w.terminate(); } catch (_) {}
+    });
+    urls.forEach(function(u) { try { URL.revokeObjectURL(u); } catch (_) {} });
+  }
+
+  function mergeDayResult(r, dailyMap, chMap) {
+    var dt = r.date;
+    var oldDay = dailyMap[dt];
+    var zRows = r.zRows || [];
+
+    if (r.totalRows === 0 && oldDay && oldDay.zones) {
+      var flowByZone = {};
+      zRows.forEach(function(x) { flowByZone[x.zone] = x; });
+      oldDay.zones.forEach(function(oz) {
+        if (flowByZone[oz.zone]) {
+          oz.putaway = flowByZone[oz.zone].putaway;
+          oz.picking = flowByZone[oz.zone].picking;
+        }
+      });
+      zRows.forEach(function(fr) {
+        if (!oldDay.zones.some(function(oz) { return oz.zone === fr.zone; })) {
+          oldDay.zones.push(fr);
+        }
+      });
+      oldDay.putaway = oldDay.zones.reduce(function(s, x) { return s + (x.putaway || 0); }, 0);
+      oldDay.picking = oldDay.zones.reduce(function(s, x) { return s + (x.picking || 0); }, 0);
+      return;
+    }
+
+    if (!r.hasFlow && oldDay && oldDay.zones) {
+      var oldFlow = {};
+      oldDay.zones.forEach(function(oz) { oldFlow[oz.zone] = { putaway: oz.putaway || 0, picking: oz.picking || 0 }; });
+      zRows.forEach(function(zr) {
+        if (oldFlow[zr.zone]) {
+          zr.putaway = oldFlow[zr.zone].putaway;
+          zr.picking = oldFlow[zr.zone].picking;
+        }
+      });
+    }
+
+    dailyMap[dt] = {
+      date: dt,
+      onhand: zRows.reduce(function(s, x) { return s + x.onhand; }, 0),
+      avail:  zRows.reduce(function(s, x) { return s + x.avail; }, 0),
+      locked: zRows.reduce(function(s, x) { return s + x.locked; }, 0),
+      sku:    r.skuCount,
+      locs:   zRows.reduce(function(s, x) { return s + x.locs; }, 0),
+      putaway: zRows.reduce(function(s, x) { return s + x.putaway; }, 0),
+      picking: zRows.reduce(function(s, x) { return s + x.picking; }, 0),
+      zones: zRows,
+      files: r.invFiles || 0,
+      dataRows: r.totalRows || 0
+    };
+    if (r.chRows && r.chRows.length) {
+      chMap[dt] = { date: dt, channels: r.chRows };
+    }
+  }
+
+  function cancel() {
+    isCancelled = true;
+    activeWorkers.forEach(function(w) {
+      try { w.postMessage({ cmd: 'cancel' }); } catch (_) {}
+    });
+  }
+
+  async function processFiles(fileItems, opts) {
+    opts = opts || {};
+    isCancelled = false;
+    var maxDays = opts.maxDays || 0;
+    var cachedSigs = opts.cachedSigs || {};
+    var existingPayload = opts.existingPayload || null;
+    var onProgress = opts.onProgress;
+    var onMode = opts.onMode;
+
+    var candidates = [];
+    var noDateCount = 0;
+
+    for (var i = 0; i < fileItems.length; i++) {
+      var it = fileItems[i];
+      var f = (it && it.file) ? it.file : it;
+      if (!f || !f.name) continue;
+      var relPath = (it && it.relPath) ? it.relPath : (f.webkitRelativePath || f.name);
+      var meta = inspectPathMeta(relPath);
+      if (meta.skip) continue;
+      if (!meta.date) { noDateCount++; continue; }
+
+      var key = meta.date + '|' + meta.role + '|' + meta.fileName.toLowerCase();
+      var sig = f.size + '_' + f.lastModified;
+      candidates.push({
+        file: f,
+        name: meta.fileName,
+        relPath: relPath,
+        date: meta.date,
+        role: meta.role,
+        key: key,
+        sig: sig
+      });
+    }
+
+    if (!candidates.length) {
+      throw new Error(noDateCount
+        ? ('所选 ' + noDateCount + ' 个 Excel 均未包含有效日期目录或日期文件名，已按规则跳过')
+        : '未在所选内容中找到有效的 .xlsx 文件');
+    }
+
+    var filteredOutDays = 0;
+    if (maxDays > 0) {
+      var allDates = Array.from(new Set(candidates.map(function(c) { return c.date; }))).sort();
+      if (allDates.length > maxDays) {
+        filteredOutDays = allDates.length - maxDays;
+        var keepSet = new Set(allDates.slice(-maxDays));
+        candidates = candidates.filter(function(c) { return keepSet.has(c.date); });
+      }
+    }
+
+    var existingDateSet = new Set(
+      (existingPayload && existingPayload.daily)
+        ? existingPayload.daily.map(function(d) { return d.date; })
+        : []
+    );
+    var byDate = {};
+    candidates.forEach(function(c) {
+      (byDate[c.date] = byDate[c.date] || []).push(c);
+    });
+
+    var dateGroups = [], totalToParse = 0, skippedCount = 0;
+    Object.keys(byDate).sort().forEach(function(dt) {
+      var items = byDate[dt].sort(function(a, b) { return a.name.localeCompare(b.name); });
+      var dayDirty = !existingDateSet.has(dt) || items.some(function(it) { return cachedSigs[it.key] !== it.sig; });
+      if (dayDirty) {
+        dateGroups.push({ date: dt, items: items });
+        totalToParse += items.length;
+      } else {
+        skippedCount += items.length;
+      }
+    });
+
+    if (totalToParse === 0 && existingPayload) {
+      return {
+        payload: existingPayload,
+        parsedSigs: cachedSigs,
+        parsedCount: 0,
+        skippedCount: skippedCount,
+        filteredOutDays: filteredOutDays,
+        noDateCount: noDateCount,
+        failedFiles: [],
+        cancelled: false,
+        usedWorker: false
+      };
+    }
+
+    var dailyMap = {}, chMap = {};
+    if (existingPayload && existingPayload.daily) {
+      existingPayload.daily.forEach(function(d) { dailyMap[d.date] = JSON.parse(JSON.stringify(d)); });
+    }
+    if (existingPayload && existingPayload.dailyChannels) {
+      existingPayload.dailyChannels.forEach(function(dc) { chMap[dc.date] = JSON.parse(JSON.stringify(dc)); });
+    }
+
+    var parsedSigs = Object.assign({}, cachedSigs);
+    var failedFiles = [];
+    var doneFiles = 0;
+
+    var hw = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 2;
+    var wantWorkers = Math.min(4, Math.max(1, hw - 1), dateGroups.length);
+    var pool = await spawnWorkerPool(wantWorkers);
+    activeWorkers = pool;
+
+    try {
+      if (pool.length > 0) {
+        if (onMode) onMode('worker');
+        var nextIdx = 0;
+        await Promise.all(pool.map(function(worker) {
+          return new Promise(function(resolve) {
+            function dispatchNext() {
+              if (isCancelled || nextIdx >= dateGroups.length) { resolve(); return; }
+              var grp = dateGroups[nextIdx++];
+              worker.onmessage = function(ev) {
+                var d = ev.data || {};
+                if (d.type === 'file') {
+                  doneFiles++;
+                  if (onProgress) {
+                    onProgress({
+                      done: doneFiles,
+                      total: totalToParse,
+                      skipped: skippedCount,
+                      date: d.date,
+                      fileName: d.fileName
+                    });
+                  }
+                } else if (d.type === 'dayDone') {
+                  var r = d.res;
+                  if (r && !r.aborted) {
+                    mergeDayResult(r, dailyMap, chMap);
+                    (r.daySigs || []).forEach(function(pair) { parsedSigs[pair[0]] = pair[1]; });
+                    if (r.failedFiles && r.failedFiles.length) failedFiles = failedFiles.concat(r.failedFiles);
+                  }
+                  dispatchNext();
+                } else if (d.type === 'error') {
+                  failedFiles.push(grp.date + ' (' + (d.message || '后台解析异常') + ')');
+                  dispatchNext();
+                }
+              };
+              worker.onerror = function(err) {
+                failedFiles.push(grp.date + ' (' + ((err && err.message) || '线程异常') + ')');
+                resolve();
+              };
+              worker.postMessage({ cmd: 'day', dayGroup: grp });
+            }
+            dispatchNext();
+          });
+        }));
+      } else {
+        if (onMode) onMode('main');
+        var mainCore = createStreamingCore(false);
+        for (var g = 0; g < dateGroups.length; g++) {
+          if (isCancelled) break;
+          var rMain = await mainCore.processOneDay(dateGroups[g], function(dt, fname) {
+            doneFiles++;
+            if (onProgress) {
+              onProgress({
+                done: doneFiles,
+                total: totalToParse,
+                skipped: skippedCount,
+                date: dt,
+                fileName: fname
+              });
+            }
+          }, function() { return isCancelled; });
+
+          if (rMain && !rMain.aborted) {
+            mergeDayResult(rMain, dailyMap, chMap);
+            (rMain.daySigs || []).forEach(function(pair) { parsedSigs[pair[0]] = pair[1]; });
+            if (rMain.failedFiles && rMain.failedFiles.length) failedFiles = failedFiles.concat(rMain.failedFiles);
+          }
+        }
+      }
+    } finally {
+      terminatePool(pool);
+      activeWorkers = [];
+    }
+
+    var sortedDates = Object.keys(dailyMap).sort();
+    if (!sortedDates.length) throw new Error('未解析出任何有效库存或流水记录');
+
+    var latestDate = sortedDates[sortedDates.length - 1];
+    var latestDay = dailyMap[latestDate];
+    var nowStr = new Date().toLocaleString('zh-CN', { hour12: false });
+
+    return {
+      cancelled: isCancelled,
+      parsedCount: doneFiles,
+      skippedCount: skippedCount,
+      filteredOutDays: filteredOutDays,
+      noDateCount: noDateCount,
+      failedFiles: failedFiles,
+      parsedSigs: parsedSigs,
+      usedWorker: pool.length > 0,
+      payload: {
+        date: latestDate,
+        updatedAt: nowStr,
+        files: latestDay.files || 0,
+        dataRows: latestDay.dataRows || 0,
+        rows: latestDay.zones || [],
+        totalSku: latestDay.sku || 0,
+        daily: sortedDates.map(function(d) { return dailyMap[d]; }),
+        dailyChannels: sortedDates.filter(function(d) { return !!chMap[d]; }).map(function(d) { return chMap[d]; })
+      }
+    };
+  }
+
+  return { processFiles: processFiles, cancel: cancel };
+})();
+
+/* ================= 4. 数据适配与大屏全局渲染控制器 ================= */
+function buildDashboardModel(dd) {
+  var base = EMBEDDED;
+  var D0 = {
+    dataDate: base.dataDate,
+    genTime: base.genTime,
+    sourceFiles: base.sourceFiles,
+    total: JSON.parse(JSON.stringify(base.total)),
+    zones: JSON.parse(JSON.stringify(base.zones)),
+    categories: base.categories,
+    topSkus: base.topSkus,
+    flows: base.flows
+  };
+
+  if (dd && dd.rows && dd.rows.length) {
     if (dd.dailyChannels && dd.dailyChannels.length) {
       D0.dayChannels = {};
-      dd.dailyChannels.forEach(function(dc){
+      dd.dailyChannels.forEach(function(dc) {
         if (!dc || !dc.date) return;
         var m = {};
-        (dc.channels || []).forEach(function(c){
+        (dc.channels || []).forEach(function(c) {
           if (c && c.ch) {
             m[c.ch] = {
               sku: c.sku != null ? c.sku : 0,
@@ -1259,11 +2397,11 @@ var D = (function(){
 
     var rows = dd.rows || [];
     var latestChMap = (dd.date && D0.dayChannels && D0.dayChannels[dd.date]) ? D0.dayChannels[dd.date] : null;
-    var hasRealCh = !!(latestChMap && base.zones.some(function(z){ return !!latestChMap[z.k]; }));
+    var hasRealCh = !!(latestChMap && base.zones.some(function(z) { return !!latestChMap[z.k]; }));
 
     var newZones = [];
     if (hasRealCh) {
-      base.zones.forEach(function(z){
+      base.zones.forEach(function(z) {
         var c = latestChMap[z.k];
         if (c) {
           newZones.push(Object.assign({}, z, {
@@ -1280,15 +2418,15 @@ var D = (function(){
       });
     } else {
       var nameGroups = {};
-      base.zones.forEach(function(z){ (nameGroups[z.name] = nameGroups[z.name] || []).push(z); });
+      base.zones.forEach(function(z) { (nameGroups[z.name] = nameGroups[z.name] || []).push(z); });
       var usedK = {};
-      rows.forEach(function(r){
+      rows.forEach(function(r) {
         var g = nameGroups[r.zone];
         if (!g) return;
         var oq=0, oa=0, ol=0, os=0, ob=0;
-        g.forEach(function(z){ oq+=z.qty||0; oa+=z.avail||0; ol+=z.lock||0; os+=z.sku||0; ob+=z.bins||0; });
+        g.forEach(function(z) { oq+=z.qty||0; oa+=z.avail||0; ol+=z.lock||0; os+=z.sku||0; ob+=z.bins||0; });
         var n = g.length;
-        g.forEach(function(z){
+        g.forEach(function(z) {
           usedK[z.k] = 1;
           newZones.push(Object.assign({}, z, {
             qty:   oq ? Math.round((r.onhand||0) * (z.qty||0) / oq)   : Math.round((r.onhand||0)/n),
@@ -1299,886 +2437,1279 @@ var D = (function(){
           }));
         });
       });
-      base.zones.forEach(function(z){ if (!usedK[z.k]) newZones.push(z); });
+      base.zones.forEach(function(z) { if (!usedK[z.k]) newZones.push(Object.assign({}, z)); });
     }
 
     var t = {qty:0, avail:0, lock:0, sku:0, bins:0};
-    rows.forEach(function(r){
+    rows.forEach(function(r) {
       t.qty  += (r.onhand||0); t.avail += (r.avail||0); t.lock += (r.locked||0);
       t.sku  += (r.sku||0);    t.bins  += (r.locs||0);
     });
     t.zones = newZones.length;
+    if (dd.totalSku) t.sku = dd.totalSku;
 
     D0.zones = newZones;
     D0.total = t;
     D0.dataDate = dd.date || base.dataDate;
-    D0.genTime  = '实时';
-    D0.liveFile = ('本机服务日报 ' + (dd.date || ''));
-    D0.liveUpdated = (dd.files ? (dd.files + ' 个文件 / ' + (dd.dataRows||0) + ' 行') : '实时');
-    if (dd.totalSku) t.sku = dd.totalSku;
+    D0.genTime  = dd.updatedAt || '浏览器本地缓存';
+    D0.liveFile = '浏览器本地导入日报 ' + (dd.date || '');
+    D0.liveUpdated = (dd.files ? (dd.files + ' 个文件 / ' + (dd.dataRows || 0) + ' 行') : '本地缓存') + (dd.updatedAt ? (' · 更新于 ' + dd.updatedAt) : '');
 
     if (dd.daily && dd.daily.length) {
       var Z2G = {'A1区':'A1区 YE·YF·YM','A3区':'A3区 YC·YD','A4区':'A4区 YA·YB','A6区':'A6区 YL·YK','A7区':'A7区 YJ·YI'};
-      D0.days = dd.daily.map(function(day){
+      D0.days = dd.daily.map(function(day) {
         var g = {};
-        Object.keys(Z2G).forEach(function(zn){
+        Object.keys(Z2G).forEach(function(zn) {
           g[Z2G[zn]] = { 'in': null, 'pick': null, 'stock': null };
         });
-        (day.zones||[]).forEach(function(zr){
+        (day.zones || []).forEach(function(zr) {
           var gn = Z2G[zr.zone];
           if (!gn) return;
           g[gn] = {
-            'in': (zr.putaway!=null ? zr.putaway : null),
-            'pick': (zr.picking!=null ? zr.picking : null),
-            'stock': (zr.onhand!=null ? zr.onhand : null)
+            'in': (zr.putaway != null ? zr.putaway : null),
+            'pick': (zr.picking != null ? zr.picking : null),
+            'stock': (zr.onhand != null ? zr.onhand : null)
           };
         });
         return {date: day.date, groups: g};
-      }).filter(function(d){ return d.date && Object.keys(d.groups).length; });
+      }).filter(function(d) { return d.date && Object.keys(d.groups).length; });
       if (!D0.days.length) delete D0.days;
     }
-    return D0;
+  }
+  return D0;
+}
+
+var CURRENT_RAW_PAYLOAD = null;
+var THREE_STATE = { renderer: null, scene: null, camera: null, controls: null, animStarted: false };
+
+function renderDashboard(rawPayload) {
+  CURRENT_RAW_PAYLOAD = rawPayload;
+  var D = buildDashboardModel(rawPayload);
+  var ZONES = D.zones, CATS = D.categories, TOP = D.topSkus, T = D.total;
+  var num = function(n) { return (n || 0).toLocaleString(); };
+
+  document.getElementById('src').textContent =
+    (D.liveFile
+      ? ('数据源：' + D.liveFile + '（' + (D.liveUpdated || '') + '）')
+      : '内置示例快照（可点击右上角“导入文件夹 / 导入Excel”更新并持久化至浏览器）') +
+    ' · 数据日期 ' + D.dataDate;
+
+  var kp = [
+    ['总在库件数', num(T.qty), 'var(--yellow)'],
+    ['SKU总数', num(T.sku), 'var(--bule)'],
+    ['占用库位', num(T.bins), 'var(--bule)'],
+    ['可用量', num(T.avail), 'var(--green)'],
+    ['锁定量', num(T.lock), 'var(--purple)'],
+    ['在库库区数', ZONES.length, 'var(--bule)']
+  ];
+  document.getElementById('kpis').innerHTML = kp.map(function(k) {
+    return '<div class="kpi"><h4>' + k[0] + '</h4><div class="v" style="color:' + k[2] + '">' + k[1] + '</div></div>';
+  }).join('');
+
+  document.getElementById('hdSub').textContent = '';
+  ZONES.forEach(function(z) { z.flow = null; if (D.flows && D.flows[z.k]) z.flow = D.flows[z.k]; });
+  var maxq = Math.max.apply(0, ZONES.map(function(z) { return z.qty || 0; })) || 1;
+  document.getElementById('rank').innerHTML = ZONES.map(function(z) {
+    return '<div class="row"><div class="top"><span>' + z.k + ' · ' + z.name + '</span><i>' + num(z.qty) + '</i></div>' +
+      '<div class="bar"><i style="width:' + ((z.qty || 0) / maxq * 100).toFixed(1) + '%"></i></div></div>';
+  }).join('');
+
+  // ============ 库区库存明细表（支持按日期筛选及前后日快速切换） ============
+  var CH_DATES = (D.dayChannels ? Object.keys(D.dayChannels).sort() : []);
+  var tblDate = CH_DATES.length ? CH_DATES[CH_DATES.length - 1] : null;
+
+  function getDetailRow(z) {
+    var dayMap = (tblDate && D.dayChannels && D.dayChannels[tblDate]) ? D.dayChannels[tblDate] : null;
+    if (dayMap) {
+      var rec = dayMap[z.k];
+      if (rec) {
+        return {
+          sku: rec.sku != null ? rec.sku : 0,
+          bins: rec.bins != null ? rec.bins : 0,
+          qty: rec.qty != null ? rec.qty : 0,
+          avail: rec.avail != null ? rec.avail : 0,
+          lock: rec.lock != null ? rec.lock : 0,
+          aisles: (rec.aisles && rec.aisles > 0) ? rec.aisles : z.aisles
+        };
+      }
+      return {sku:0, bins:0, qty:0, avail:0, lock:0, aisles:z.aisles};
+    }
+    return {sku:z.sku||0, bins:z.bins||0, qty:z.qty||0, avail:z.avail||0, lock:z.lock||0, aisles:z.aisles||0};
   }
 
-  return D0;
+  function renderTbl() {
+    var body = document.getElementById('tblBody'); if (!body) return;
+    var sum = {sku:0, bins:0, qty:0, avail:0, lock:0, aisles:0};
+    var rowsHtml = ZONES.map(function(z) {
+      var r = getDetailRow(z);
+      sum.sku += r.sku; sum.bins += r.bins; sum.qty += r.qty; sum.avail += r.avail; sum.lock += r.lock; sum.aisles += r.aisles;
+      return '<tr><td><b>' + z.k + '</b></td><td>' + (z.floor === 'f1' ? '1F' : '2F') + '</td><td>' + z.name + '</td>' +
+        '<td class="n">' + num(r.sku) + '</td><td class="n">' + num(r.bins) + '</td><td class="n">' + num(r.qty) + '</td>' +
+        '<td class="n">' + num(r.avail) + '</td><td class="n">' + num(r.lock) + '</td><td class="n">' + r.aisles + '</td><td>' + z.topCat + '</td></tr>';
+    }).join('');
+    var sumHtml = '<tr style="background:rgba(61,139,255,.10);font-weight:700">' +
+      '<td colspan="3">合计（' + (tblDate || D.dataDate) + '）</td>' +
+      '<td class="n">' + num(sum.sku) + '</td><td class="n">' + num(sum.bins) + '</td><td class="n">' + num(sum.qty) + '</td>' +
+      '<td class="n">' + num(sum.avail) + '</td><td class="n">' + num(sum.lock) + '</td><td class="n">' + sum.aisles + '</td><td>—</td></tr>';
+    body.innerHTML = '<table><tr><th>库区</th><th>楼层</th><th>所属区</th><th class="n">SKU数</th><th class="n">占用库位</th><th class="n">在库件数</th><th class="n">可用量</th><th class="n">锁定量</th><th class="n">通道数</th><th>主力品类</th></tr>' +
+      rowsHtml + sumHtml + '</table>';
+  }
+
+  function syncTblControls() {
+    var sel = document.getElementById('tblDateSel');
+    if (sel && tblDate) sel.value = tblDate;
+    var idx = CH_DATES.indexOf(tblDate);
+    var prevBtn = document.getElementById('tblPrev');
+    var nextBtn = document.getElementById('tblNext');
+    if (prevBtn) prevBtn.disabled = (idx <= 0);
+    if (nextBtn) nextBtn.disabled = (idx < 0 || idx >= CH_DATES.length - 1);
+  }
+
+  function renderTblSel() {
+    var sel = document.getElementById('tblSel'); if (!sel) return;
+    if (CH_DATES.length) {
+      sel.innerHTML = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+        '<span style="color:var(--sub);font-size:12px">筛选日期：</span>' +
+        '<select id="tblDateSel" class="b" style="padding:4px 10px;font-size:12px">' +
+        CH_DATES.map(function(d) { return '<option value="' + d + '"' + (d === tblDate ? ' selected' : '') + '>' + d + '</option>'; }).join('') +
+        '</select>' +
+        '<button class="btn" id="tblPrev">前一天</button>' +
+        '<button class="btn" id="tblNext">后一天</button>' +
+        '<button class="btn" id="tblLatest">最新日期</button>' +
+        '<span style="color:var(--sub);font-size:11px;margin-left:4px">共 ' + CH_DATES.length + ' 个已缓存日期</span>' +
+        '</div>';
+      sel.querySelector('#tblDateSel').onchange = function() {
+        tblDate = this.value; syncTblControls(); renderTbl();
+      };
+      sel.querySelector('#tblPrev').onclick = function() {
+        var i = CH_DATES.indexOf(tblDate);
+        if (i > 0) { tblDate = CH_DATES[i - 1]; syncTblControls(); renderTbl(); }
+      };
+      sel.querySelector('#tblNext').onclick = function() {
+        var i = CH_DATES.indexOf(tblDate);
+        if (i >= 0 && i < CH_DATES.length - 1) { tblDate = CH_DATES[i + 1]; syncTblControls(); renderTbl(); }
+      };
+      sel.querySelector('#tblLatest').onclick = function() {
+        if (CH_DATES.length) { tblDate = CH_DATES[CH_DATES.length - 1]; syncTblControls(); renderTbl(); }
+      };
+      syncTblControls();
+    } else {
+      sel.innerHTML = '<span style="color:var(--sub);font-size:11px">当前展示内置快照数据（' + D.dataDate + '）</span>';
+    }
+  }
+
+  document.getElementById('tbl').innerHTML = '<div id="tblSel" style="margin:6px 0 8px"></div><div id="tblBody" class="tscroll" style="margin-top:0"></div>';
+  renderTblSel(); renderTbl();
+
+  /* ============ 仓库各区简图：真 3D 货架构件 ============ */
+  var ZMAP = {}; ZONES.forEach(function(z) { ZMAP[z.k] = z; });
+  var GROUPS = [
+    { n: 'A4区 YA·YB', keys: ['YA', 'YB'] }, { n: 'A3区 YC·YD', keys: ['YC', 'YD'] },
+    { n: 'A1区 YE·YF·YM', keys: ['YE', 'YF', 'YM'] }, { n: 'A6区 YL·YK', keys: ['YL', 'YK'] },
+    { n: 'A7区 YJ·YI', keys: ['YJ', 'YI'] }
+  ];
+  var CARDS = [
+    { fl: '1F', band: 1, lab: 'A1区 YE·YF·YM', keys: ['YE', 'YF', 'YM'] },
+    { fl: '1F', band: 1, lab: 'A3区 YC·YD', keys: ['YC', 'YD'] },
+    { fl: '1F', band: 1, lab: 'A4区 YA·YB', keys: ['YA', 'YB'] },
+    { fl: '2F', band: 2, lab: 'A6区 YL·YK', keys: ['YL', 'YK'] },
+    { fl: '2F', band: 2, lab: 'A7区 YJ·YI', keys: ['YJ', 'YI'] }
+  ];
+
+  var stage = document.getElementById('stage'), tip = document.getElementById('tip');
+  var app3 = document.getElementById('app3'), ovl = document.getElementById('ovl');
+  var cvEl = document.getElementById('cv'), ctx2 = cvEl.getContext('2d');
+  var boot3 = document.getElementById('boot3');
+  var curFloor = 'all', view = '3d', rot = false, focusK = null;
+  var HAS3 = (typeof THREE !== 'undefined');
+
+  ovl.innerHTML = '';
+
+  var CH = 2.15, GRP = 1.62, LH = 1.05, BH = 0.86, BW = 1.42, BD = 1.28;
+  var RIN = 7.5, MAIN = 16, VROAD = 13, LEVELS = 5;
+  var FH = 82;
+  function BY(b) { return b === 1 ? FH : 0; }
+  var CC = { hi: 0xd99a2b, mid: 0x8fc0e8, lo: 0x3f6f9e, frame: 0x74889e, rail: 0x4a5f76,
+             road: 0x24415f, pad: 0x15243a, grid: 0x1d3a5e, slab: 0x0c1526 };
+
+  function hash(s) { var x = 2166136261; for (var i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0) / 4294967295; }
+  var avgAll = (T.qty || 1) / (T.bins || 1);
+  function fillOf(z) { var r = (z.qty / Math.max(1, z.bins)) / (avgAll * 1.9); return Math.max(0.12, Math.min(1, Math.pow(r, 0.55))); }
+  function colOf(z) { var t = Math.pow(Math.min(1, z.qty / maxq), 0.5); return t > 0.70 ? CC.hi : (t > 0.26 ? CC.mid : CC.lo); }
+
+  function mkBlocks(z) {
+    var nA = Math.max(4, Math.min(56, z.aisles || (z.k === 'YM' ? 5 : 24))),
+        per = Math.ceil(nA / 2),
+        g = (z.floor === 'f1') ? 12 : 10;
+    var out = [{ a: per, g: g, l: LEVELS }];
+    if (nA - per > 0) out.push({ a: nA - per, g: g, l: LEVELS });
+    return out;
+  }
+  ZONES.forEach(function(z) {
+    z.blocks = mkBlocks(z);
+    var off = 0, slots = 0;
+    z.blocks.forEach(function(b) { b.w = b.a * CH; b.d = b.g * GRP; b.z0 = off; off += b.d + RIN; slots += b.a * b.g * b.l; });
+    z.depth = off - RIN;
+    z.width = Math.max.apply(0, z.blocks.map(function(b) { return b.w; }));
+    z.slots = Math.max(1, slots); z.capBox = null;
+  });
+
+  var COL1 = [{ z: ['YE', 'YF', 'YM'], tag: 'A1区' }, { sp: 15, tag: '复核区' }, { z: ['YC', 'YD'], tag: 'A3区' }, { z: ['YA', 'YB'], tag: 'A4区' }];
+  var COL2 = [{ sp: 26, tag: '入库区', dash: 0xe0a33c }, { z: ['YL', 'YK'], tag: 'A6区' }, { z: ['YJ', 'YI'], tag: 'A7区' }, { sp: 30, tag: '未启用区', dash: 0x6d7f96 }];
+  function calcBand(cols) {
+    var W = 0, offs = [];
+    cols.forEach(function(c) {
+      c.w = c.sp ? c.sp : Math.max.apply(0, c.z.map(function(k) { return ZMAP[k] ? ZMAP[k].width : 0; }));
+      offs.push(W); W += c.w + VROAD;
+    });
+    return { offs: offs, span: W - VROAD };
+  }
+  var B1 = calcBand(COL1), B2 = calcBand(COL2);
+  var ORG1 = 0, ORG2 = (B1.span - B2.span) / 2;
+  function placeBand(cols, offs, org, band) {
+    var dep = 0;
+    cols.forEach(function(c, i) {
+      c.cx = org + offs[i] + c.w / 2; c.band = band;
+      if (!c.z) return;
+      c.z.forEach(function(k, j) { var z = ZMAP[k]; if (z) { z.xc = c.cx; z.band = band; z.side = j; } });
+      c.z.forEach(function(k) { var z = ZMAP[k]; if (z) dep = Math.max(dep, z.depth); });
+    });
+    return dep;
+  }
+  var DEPTH1 = placeBand(COL1, B1.offs, ORG1, 1);
+  var DEPTH2 = placeBand(COL2, B2.offs, ORG2, 2);
+  function bandHalf(d) { return d / 2 + MAIN / 2; }
+  ZONES.forEach(function(z) {
+    var half = bandHalf((z.band === 2) ? DEPTH2 : DEPTH1);
+    z.zc = (z.side === 0) ? -half : half;
+    z.hgt = z.blocks[0].l * LH;
+  });
+  function floorList(b) { return ZONES.filter(function(z) { return z.band === b; }); }
+  function bandBox(b) {
+    var bands = (b === 0) ? [1, 2] : [b];
+    var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+    bands.forEach(function(bb) {
+      var org = (bb === 2) ? ORG2 : ORG1, sp = (bb === 2) ? B2.span : B1.span, dep = (bb === 2) ? DEPTH2 : DEPTH1;
+      x0 = Math.min(x0, org - 30); x1 = Math.max(x1, org + sp + 30);
+      y0 = Math.min(y0, BY(bb)); y1 = Math.max(y1, BY(bb)) + LEVELS * LH + 8;
+      var h = bandHalf(dep); z0 = Math.min(z0, -h - 14); z1 = Math.max(z1, h + 14);
+    });
+    return [x0, x1, y0, y1, z0, z1];
+  }
+  var ALLBOX = bandBox(0);
+  var CX = (ALLBOX[0] + ALLBOX[1]) / 2, CZ = (ALLBOX[4] + ALLBOX[5]) / 2;
+
+  function gsum(g, f) { var s = 0; g.keys.forEach(function(k) { if (ZMAP[k]) s += ZMAP[k][f] || 0; }); return s; }
+  function mkCards() {
+    var latestIn = {}, latestPick = {};
+    if (D.days && D.days.length) {
+      CARDS.forEach(function(c) {
+        for (var i = D.days.length - 1; i >= 0; i--) {
+          var g = D.days[i].groups && D.days[i].groups[c.lab];
+          if (g) {
+            if (latestIn[c.lab] == null && g['in'] != null) latestIn[c.lab] = g['in'];
+            if (latestPick[c.lab] == null && g['pick'] != null) latestPick[c.lab] = g['pick'];
+          }
+          if (latestIn[c.lab] != null && latestPick[c.lab] != null) break;
+        }
+      });
+    }
+    CARDS.forEach(function(c) {
+      c.el = document.createElement('div'); c.el.className = 'card3';
+      c.el.innerHTML = '<div class="chd"><span>' + c.lab + '</span><em>' + c.fl + '</em></div>' +
+        '<div class="c2"><div>库存<b class="b1"></b></div><div>件数负载率<b class="b0">—</b></div>' +
+        '<div>上架<b class="b0 b-in">—</b></div><div>拣货<b class="b0 b-pick">—</b></div></div><div class="cf"></div>';
+      ovl.appendChild(c.el);
+      c.ln = document.createElement('div'); c.ln.className = 'cline'; ovl.appendChild(c.ln);
+    });
+    CARDS.forEach(function(c) {
+      var q = gsum(c, 'qty'), bn = gsum(c, 'bins'), sk = gsum(c, 'sku'), sl = 0;
+      c.keys.forEach(function(k) { var z = ZMAP[k]; if (z) sl += z.slots; });
+      c.el.querySelector('.b1').textContent = num(q) + ' 件';
+      var vIn = latestIn[c.lab], vPk = latestPick[c.lab];
+      var elIn = c.el.querySelector('.b-in'), elPk = c.el.querySelector('.b-pick');
+      if (vIn != null) { elIn.textContent = num(vIn) + ' 件'; elIn.style.color = '#34d399'; }
+      if (vPk != null) { elPk.textContent = num(vPk) + ' 件'; elPk.style.color = '#38bdf8'; }
+      c.el.querySelector('.cf').textContent = '占用库位 ' + num(bn) + ' · SKU ' + num(sk) + ' · 货架位 ' + num(sl);
+    });
+  }
+  function anchorOf(c) {
+    var x = 0, z = 0, n = 0;
+    c.keys.forEach(function(k) { var z2 = ZMAP[k]; if (z2) { x += z2.xc; z += z2.zc; n++; } });
+    if (!n) return { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+    return toScreen(x / n, BY(c.band) + LEVELS * LH + 3, z / n);
+  }
+  function placeCards() {
+    if (typeof stage === 'undefined' || typeof CARDS === 'undefined') return;
+    var W = stage.clientWidth, H = stage.clientHeight, placed = [];
+    if (!placeCards._animState) placeCards._animState = {};
+    var animMap = placeCards._animState;
+
+    function hasKeys(c, arr) {
+      return !!(c.keys && arr.every(function(k) { return c.keys.indexOf(k) >= 0; }));
+    }
+    function isA1Card(c) { return hasKeys(c, ['YE', 'YF']); }
+    function isYKYLCard(c) { return hasKeys(c, ['YK', 'YL']); }
+    function isYAYBCard(c) { return hasKeys(c, ['YA', 'YB']); }
+    function isYJYICard(c) { return hasKeys(c, ['YJ', 'YI']); }
+    function groupTagOf(c) {
+      if (isA1Card(c)) return 'YEYFYM';
+      if (isYKYLCard(c)) return 'YKYL';
+      if (isYAYBCard(c)) return 'YAYB';
+      if (isYJYICard(c)) return 'YJYI';
+      return (c.keys || []).join('');
+    }
+
+    [1, 2].forEach(function(band) {
+      var fk = (band === 2 ? 'f2' : 'f1');
+      var list = CARDS.filter(function(c) { return c.band === band && (curFloor === 'all' || curFloor === fk); })
+        .sort(function(a, b) { return anchorOf(a).x - anchorOf(b).x; });
+      var cw = 190, ch = 86;
+      list.forEach(function(c) {
+        var isA1 = isA1Card(c);
+        var isYKYL = isYKYLCard(c);
+        var isYAYB = isYAYBCard(c);
+        var isYJYI = isYJYICard(c);
+        var isCustom = isA1 || isYKYL || isYAYB || isYJYI;
+        var gTag = groupTagOf(c);
+        if (c.el) c.el.setAttribute('data-group', gTag);
+        if (c.ln) c.ln.setAttribute('data-group', gTag);
+
+        var a = anchorOf(c);
+        var targetX, targetY;
+
+        if (isA1) {
+          targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 0.13)));
+          targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.12)));
+        } else if (isYKYL) {
+          targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 0.13)));
+          targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.5)));
+          var g2 = 0;
+          while (g2++ < 24 && placed.some(function(p) {
+            return Math.abs(p.x - targetX) < cw + 8 && Math.abs(p.y - targetY) < ch + 8;
+          })) {
+            targetY += (ch + 10);
+            if (targetY + ch > H - 10) {
+              targetY = 12;
+              targetX = Math.min(W - cw - 12, targetX + (cw + 10));
+            }
+          }
+        } else if (isYAYB) {
+          targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 1.5)));
+          targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.12)));
+        } else if (isYJYI) {
+          targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 1.2)));
+          targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.69)));
+        } else {
+          targetX = Math.max(8, Math.min(W - cw - 12, Math.round(H * 0.95)));
+          targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.1)));
+          var g = 0;
+          while (g++ < 26 && placed.some(function(p) {
+            return Math.abs(p.x - targetX) < cw + 8 && Math.abs(p.y - targetY) < ch + 8;
+          })) {
+            targetX += cw + 10;
+            if (targetX + cw > W - 6) { targetX = 6; targetY += ch + 12; }
+          }
+        }
+
+        var curX = targetX, curY = targetY;
+        if (isCustom) {
+          var keyId = gTag + '_' + band;
+          var prev = animMap[keyId];
+          var wasVisible = c.el && c.el.style.display === 'block';
+          if (prev && wasVisible) {
+            var startX = (typeof prev.x === 'number') ? prev.x : targetX;
+            var startY = (typeof prev.y === 'number') ? prev.y : targetY;
+            var dist = Math.hypot(targetX - startX, targetY - startY);
+            if (dist > 1.5) {
+              curX = startX + (targetX - startX) * 0.28;
+              curY = startY + (targetY - startY) * 0.28;
+              if (Math.hypot(targetX - curX, targetY - curY) < 1.2) {
+                curX = targetX;
+                curY = targetY;
+              }
+              if (!placeCards._rafPending) {
+                placeCards._rafPending = true;
+                requestAnimationFrame(function() {
+                  placeCards._rafPending = false;
+                  placeCards();
+                });
+              }
+            }
+          }
+          animMap[keyId] = { x: curX, y: curY };
+        }
+
+        placed.push({ x: curX, y: curY });
+        c.el.style.left = curX.toFixed(1) + 'px';
+        c.el.style.top = curY.toFixed(1) + 'px';
+        c.el.style.display = 'block';
+
+        var ax = Math.max(3, Math.min(W - 4, a.x)), ay = Math.max(3, Math.min(H - 4, a.y));
+        var boxH = c.el.offsetHeight || ch;
+        var ports = [
+          { x: curX + cw / 2, y: curY },
+          { x: curX + cw / 2, y: curY + boxH },
+          { x: curX,          y: curY + boxH / 2 },
+          { x: curX + cw,     y: curY + boxH / 2 }
+        ];
+        var best = ports[0], bestD = Infinity;
+        for (var pi = 0; pi < ports.length; pi++) {
+          var d2 = Math.hypot(ax - ports[pi].x, ay - ports[pi].y);
+          if (d2 < bestD) { bestD = d2; best = ports[pi]; }
+        }
+        var originX = best.x, originY = best.y;
+        var dx = ax - originX, dy = ay - originY, len = Math.sqrt(dx * dx + dy * dy);
+        c.ln.dataset.x1 = originX.toFixed(1);
+        c.ln.dataset.y1 = originY.toFixed(1);
+        c.ln.style.display = 'block';
+        c.ln.style.left = originX.toFixed(1) + 'px';
+        c.ln.style.top = originY.toFixed(1) + 'px';
+        c.ln.style.width = len.toFixed(1) + 'px';
+        c.ln.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
+      });
+    });
+    CARDS.forEach(function(c) {
+      var on = (curFloor === 'all') || (curFloor === (c.band === 2 ? 'f2' : 'f1'));
+      if (!on) {
+        c.el.style.display = 'none';
+        c.ln.style.display = 'none';
+        var keyId = groupTagOf(c) + '_' + c.band;
+        delete animMap[keyId];
+      }
+    });
+  }
+
+  function toScreen2(x, y, z) {
+    var W = stage.clientWidth, H = stage.clientHeight, b = ALLBOX;
+    var sc = Math.min(W * 0.88 / Math.max(1, b[1] - b[0]), H * 0.80 / Math.max(1, b[5] - b[4]));
+    return { x: W / 2 + (x - CX) * sc, y: H / 2 + (z - CZ) * sc };
+  }
+  function toScreen(x, y, z) {
+    if (!HAS3 || !THREE_STATE.camera) return toScreen2(x, y, z);
+    var W = stage.clientWidth, H = stage.clientHeight;
+    var p = new THREE.Vector3(x, y, z).project(THREE_STATE.camera);
+    return { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H };
+  }
+  function draw2D() {
+    var dpr = window.devicePixelRatio || 1, W = stage.clientWidth, H = stage.clientHeight;
+    if (!W || !H) return;
+    cvEl.width = W * dpr; cvEl.height = H * dpr; ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx2.fillStyle = '#0a1526'; ctx2.fillRect(0, 0, W, H);
+    ctx2.font = '12px Microsoft YaHei'; ctx2.textAlign = 'center';
+    [1, 2].forEach(function(band) {
+      if (curFloor !== 'all' && curFloor !== (band === 2 ? 'f2' : 'f1')) return;
+      floorList(band).forEach(function(z) {
+        var p = toScreen2(z.xc - z.width / 2, 0, z.zc - MAIN / 4);
+        var p2 = toScreen2(z.xc + z.width / 2, 0, z.zc + MAIN / 4);
+        var x0 = Math.min(p.x, p2.x), y0 = Math.min(p.y, p2.y), ww = Math.abs(p2.x - p.x), hh2 = Math.abs(p2.y - p.y);
+        ctx2.fillStyle = 'rgba(61,139,255,.10)'; ctx2.fillRect(x0, y0, ww, hh2);
+        ctx2.strokeStyle = '#3d8bff'; ctx2.lineWidth = 1; ctx2.strokeRect(x0 + .5, y0 + .5, ww - 1, hh2 - 1);
+        ctx2.fillStyle = '#cfe2f7'; ctx2.fillText(z.k + ' ' + z.name + '  ' + num(z.qty) + ' 件', x0 + ww / 2, y0 + hh2 / 2);
+      });
+    });
+  }
+
+  function OrbitCam(cam, dom) {
+    this.object = cam; this.dom = dom;
+    this.target = new THREE.Vector3();
+    this.enableRotate = true; this.enableZoom = true; this.enablePan = true;
+    this.autoRotate = false; this.autoRotateSpeed = 1.1;
+    this.rotateSpeed = 1.0; this.zoomSpeed = 1.1;
+    this.minZoom = 0.35; this.maxZoom = 9;
+    this.minPolar = 0.08; this.maxPolar = 1.53;
+    this._theta = 0.85; this._phi = 0.92; this._radius = 1400; this._state = 0; this._px = 0; this._py = 0;
+    var self = this;
+    if (this.dom) {
+      try { this.dom.style.touchAction = 'none'; this.dom.style.cursor = 'grab'; } catch (e) {}
+      this.dom.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+      this.dom.addEventListener('pointerdown', function(e) {
+        try { self.dom.setPointerCapture(e.pointerId); } catch (_) {}
+        try { self.dom.style.cursor = 'grabbing'; } catch (_) {}
+        self._px = e.clientX; self._py = e.clientY;
+        if (e.button === 2) { self._state = self.enablePan ? 2 : 0; }
+        else if (e.button === 1) { self._state = self.enableZoom ? 3 : 0; }
+        else if (e.button === 0) { self._state = (e.ctrlKey || e.shiftKey || e.altKey) ? (self.enablePan ? 2 : 0) : (self.enableRotate ? 1 : 0); }
+      });
+      this.dom.addEventListener('pointermove', function(e) {
+        if (!self._state) return;
+        var dx = e.clientX - self._px, dy = e.clientY - self._py; self._px = e.clientX; self._py = e.clientY;
+        var w = self.dom.clientWidth || 1, h = self.dom.clientHeight || 1;
+        if (self._state === 1) {
+          self._theta -= 2 * Math.PI * dx / w * self.rotateSpeed;
+          self._phi   -= 2 * Math.PI * dy / h * self.rotateSpeed;
+          if (self._phi < self.minPolar) self._phi = self.minPolar;
+          if (self._phi > self.maxPolar) self._phi = self.maxPolar;
+        } else if (self._state === 2) { self._pan(dx, dy); }
+        else if (self._state === 3) { self._zoom(dy < 0 ? 1.1 : 0.9); }
+        self.update();
+      });
+      function endPtr() { self._state = 0; try { self.dom.style.cursor = 'grab'; } catch (_) {} }
+      this.dom.addEventListener('pointerup', endPtr);
+      this.dom.addEventListener('pointercancel', endPtr);
+      this.dom.addEventListener('pointerleave', endPtr);
+      this.dom.addEventListener('wheel', function(e) {
+        if (!self.enableZoom) return; e.preventDefault();
+        self._zoom(e.deltaY < 0 ? 1.08 : 0.925); self.update();
+      }, { passive: false });
+    }
+  }
+  OrbitCam.prototype._zoom = function(f) {
+    var cam = this.object;
+    cam.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, cam.zoom * f));
+    cam.updateProjectionMatrix();
+  };
+  OrbitCam.prototype._pan = function(dx, dy) {
+    var cam = this.object, dom = this.dom;
+    var cw = dom.clientWidth || 1, ch = dom.clientHeight || 1;
+    var wx = (cam.right - cam.left) / (cam.zoom * cw);
+    var wy = (cam.top - cam.bottom) / (cam.zoom * ch);
+    var m = cam.matrixWorld.elements;
+    var rx = m[0], ry = m[1], rz = m[2], ux = m[4], uy = m[5], uz = m[6];
+    var mx = -dx * wx, my = dy * wy;
+    this.target.x += rx * mx + ux * my; this.target.y += ry * mx + uy * my; this.target.z += rz * mx + uz * my;
+  };
+  OrbitCam.prototype.setView = function(pos, tgt) {
+    if (tgt) this.target.set(tgt.x, tgt.y, tgt.z);
+    var ox = pos.x - this.target.x, oy = pos.y - this.target.y, oz = pos.z - this.target.z;
+    var r = Math.sqrt(ox * ox + oy * oy + oz * oz); if (r < 1e-3) r = 1400;
+    this._radius = r;
+    this._phi = Math.acos(Math.max(-1, Math.min(1, oy / r)));
+    this._theta = Math.atan2(ox, oz);
+    if (this._phi < this.minPolar) this._phi = this.minPolar;
+    if (this._phi > this.maxPolar) this._phi = this.maxPolar;
+    this.update();
+  };
+  OrbitCam.prototype.update = function() {
+    var cam = this.object;
+    if (this.autoRotate) this._theta -= 0.0020 * this.autoRotateSpeed;
+    var sp = Math.sin(this._phi), st = sp * Math.sin(this._theta), ct = Math.cos(this._phi), sc = sp * Math.cos(this._theta);
+    cam.position.set(this.target.x + this._radius * st, this.target.y + this._radius * ct, this.target.z + this._radius * sc);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(this.target);
+    cam.updateMatrixWorld(true);
+    return true;
+  };
+
+  var renderer, scene, camera, controls, pickBoxes = [], gFloor = { 1: null, 2: null };
+  var FRUS = 210, aspect = 1.6, curBox = ALLBOX, ray = null, mPos = null, dummy = null;
+  var binGeo, postGeo, beamGeo, frameMat, railMat, binMat;
+
+  function makeLabel(text, px, sw2, color) {
+    var c = document.createElement('canvas'); c.width = 1024; c.height = 160;
+    var x = c.getContext('2d');
+    x.clearRect(0, 0, 1024, 160);
+    x.font = 'bold ' + (px * 2) + 'px "Microsoft YaHei","WenQuanYi Zen Hei",sans-serif';
+    x.fillStyle = color; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.shadowColor = 'rgba(0,0,0,.9)'; x.shadowBlur = 18; x.fillText(text, 512, 80);
+    var t = new THREE.CanvasTexture(c);
+    var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+    s.scale.set(sw2, sw2 * 160 / 1024, 1);
+    return s;
+  }
+  function dashLine(x0, z0, x1, z1, y, color, g) {
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z0, x1, y, z1], 3));
+    var ln = new THREE.Line(geo, new THREE.LineDashedMaterial({ color: color, dashSize: 3.4, gapSize: 2.4, transparent: true, opacity: .85 }));
+    ln.computeLineDistances(); g.add(ln); return ln;
+  }
+  function dashRect(w, d, cx, cz, y, color, g) {
+    var x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2, v = [];
+    [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]].forEach(function(s) { v.push(s[0], y, s[1], s[2], y, s[3]); });
+    var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    var ln = new THREE.LineSegments(geo, new THREE.LineDashedMaterial({ color: color, dashSize: 3.6, gapSize: 2.4, transparent: true, opacity: .9 }));
+    ln.computeLineDistances(); g.add(ln); return ln;
+  }
+  function slab(band, g) {
+    var y = BY(band);
+    var org = (band === 2) ? ORG2 : ORG1, sp = (band === 2) ? B2.span : B1.span, dep = (band === 2) ? DEPTH2 : DEPTH1;
+    var w = sp + 62, d = dep + MAIN + 44, ccx = org + sp / 2;
+    var s = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: CC.slab, roughness: .95, metalness: 0 }));
+    s.rotation.x = -Math.PI / 2; s.position.set(ccx, y - 0.7, 0); g.add(s);
+    var gr = new THREE.GridHelper(Math.max(w, d), Math.max(8, Math.round(Math.max(w, d) / 3)), CC.grid, 0x16283d);
+    gr.position.set(ccx, y - 0.62, 0); g.add(gr);
+    var lb = makeLabel((band === 2 ? '2F' : '1F'), 34, 9, '#7f93ad');
+    lb.position.set(ccx + w / 2 - 10, y + 2, d / 2 - 8); g.add(lb);
+    dashLine(org - 6, 0, org + sp + 6, 0, y - 0.3, 0x9fd2ff, g);
+  }
+  function buildRack(z, g) {
+    var zg = new THREE.Group();
+    zg.position.set(z.xc, BY(z.band), z.zc); g.add(zg);
+    var road = new THREE.Mesh(new THREE.PlaneGeometry(z.width + 12, z.depth + 9),
+      new THREE.MeshBasicMaterial({ color: CC.road, transparent: true, opacity: .92 }));
+    road.rotation.x = -Math.PI / 2; road.position.set(0, -0.45, 0); zg.add(road);
+    var fill = fillOf(z), col = new THREE.Color(colOf(z));
+    var zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    z.blocks.forEach(function(b, bi) {
+      var bg = new THREE.Group();
+      bg.position.set(0, 0, b.z0 - z.depth / 2 + b.d / 2); zg.add(bg);
+      var pad = new THREE.Mesh(new THREE.PlaneGeometry(b.w + 1.8, b.d + 1.8), new THREE.MeshBasicMaterial({ color: CC.pad }));
+      pad.rotation.x = -Math.PI / 2; pad.position.set(0, -0.38, 0); bg.add(pad);
+      var cnt = b.a * b.g * b.l, rackH = b.l * LH;
+      var im = new THREE.InstancedMesh(binGeo, binMat, cnt);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.userData.zk = z.k;
+      var postIM = new THREE.InstancedMesh(postGeo, frameMat, b.a * (b.g + 1));
+      var beamIM = new THREE.InstancedMesh(beamGeo, railMat, b.a * b.l);
+      var pi = 0, bii = 0, si = 0;
+      for (var ci = 0; ci < b.a; ci++) {
+        var px = ci * CH + CH / 2;
+        for (var g2 = 0; g2 <= b.g; g2++) {
+          dummy.position.set(px, rackH / 2, g2 * GRP - b.d / 2); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix(); postIM.setMatrixAt(pi++, dummy.matrix);
+        }
+        for (var L = 1; L <= b.l; L++) {
+          dummy.position.set(px, (L - 1) * LH + 0.03, 0); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, b.g * GRP);
+          dummy.updateMatrix(); beamIM.setMatrixAt(bii++, dummy.matrix);
+        }
+        for (var g3 = 0; g3 < b.g; g3++) {
+          for (var L2 = 1; L2 <= b.l; L2++) {
+            dummy.position.set(px, (L2 - 1) * LH + BH / 2 + 0.06, g3 * GRP + GRP / 2 - b.d / 2);
+            dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+            im.setMatrixAt(si, (hash(z.k + '|' + bi + '|' + ci + '|' + g3 + '|' + L2) < fill) ? dummy.matrix : zero);
+            im.setColorAt(si, col); si++;
+          }
+        }
+      }
+      im.count = cnt; postIM.count = b.a * (b.g + 1); beamIM.count = b.a * b.l;
+      bg.add(im); bg.add(postIM); bg.add(beamIM);
+    });
+    var shell = new THREE.Mesh(new THREE.BoxGeometry(z.width + 1.4, z.hgt + 0.6, z.depth + 1.4),
+      new THREE.MeshBasicMaterial({ color: 0x3b74ab, transparent: true, opacity: 0.05, depthWrite: false }));
+    shell.position.set(0, z.hgt / 2, 0); zg.add(shell);
+    var edge = new THREE.LineSegments(new THREE.EdgesGeometry(shell.geometry),
+      new THREE.LineBasicMaterial({ color: 0x5fa8e0, transparent: true, opacity: .5 }));
+    edge.position.copy(shell.position); zg.add(edge);
+    var pk = new THREE.Mesh(new THREE.BoxGeometry(z.width + 3, z.hgt + 4, z.depth + 3),
+      new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    pk.position.set(0, z.hgt / 2, 0); pk.userData.zk = z.k; zg.add(pk); pickBoxes.push(pk);
+    var y0 = BY(z.band);
+    z.capBox = [z.xc - z.width / 2 - 8, z.xc + z.width / 2 + 8, y0, y0 + z.hgt + 6, z.zc - z.depth / 2 - 12, z.zc + z.depth / 2 + 12];
+    var lb = makeLabel(z.k + '  ' + z.name, 24, 7.2, '#eaf4ff');
+    lb.position.set(0, z.hgt + 3.4, 0); zg.add(lb);
+  }
+  function init3() {
+    if (!THREE_STATE.renderer) {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      app3.innerHTML = '';
+      app3.appendChild(renderer.domElement);
+      camera = new THREE.OrthographicCamera(-FRUS * aspect / 2, FRUS * aspect / 2, FRUS / 2, -FRUS / 2, 0.1, 5000);
+      controls = new OrbitCam(camera, renderer.domElement);
+      controls.autoRotateSpeed = 1.1; controls.rotateSpeed = 1.0; controls.zoomSpeed = 1.1;
+      controls.minZoom = 0.35; controls.maxZoom = 9;
+      THREE_STATE.renderer = renderer;
+      THREE_STATE.camera = camera;
+      THREE_STATE.controls = controls;
+    } else {
+      renderer = THREE_STATE.renderer;
+      camera = THREE_STATE.camera;
+      controls = THREE_STATE.controls;
+    }
+    scene = new THREE.Scene(); scene.background = new THREE.Color(0x0a1526);
+    THREE_STATE.scene = scene;
+    pickBoxes = [];
+    controls.target.set(CX, 6, CZ);
+    var dl = new THREE.DirectionalLight(0xffffff, .85); dl.position.set(170, 280, 130); scene.add(dl);
+    var dl2 = new THREE.DirectionalLight(0x74b6ff, .38); dl2.position.set(-180, 120, -95); scene.add(dl2);
+    scene.add(new THREE.AmbientLight(0xbcd6f0, .55));
+    binGeo = new THREE.BoxGeometry(BW, BH, BD);
+    postGeo = new THREE.BoxGeometry(0.11, LEVELS * LH, 0.11);
+    beamGeo = new THREE.BoxGeometry(0.09, 0.10, 1);
+    frameMat = new THREE.MeshStandardMaterial({ color: CC.frame, metalness: .75, roughness: .35 });
+    railMat = new THREE.MeshStandardMaterial({ color: CC.rail, metalness: .65, roughness: .45 });
+    binMat = new THREE.MeshStandardMaterial({ roughness: .62, metalness: .16 });
+    dummy = new THREE.Object3D();
+    [1, 2].forEach(function(b) {
+      var g = new THREE.Group(); gFloor[b] = g; scene.add(g); slab(b, g);
+      floorList(b).forEach(function(z) { buildRack(z, g); });
+    });
+    var chk = COL1[1];
+    var cm = new THREE.Mesh(new THREE.PlaneGeometry(chk.w - 2, DEPTH1 * 0.72),
+      new THREE.MeshBasicMaterial({ color: 0xb07de0, transparent: true, opacity: .18 }));
+    cm.rotation.x = -Math.PI / 2; cm.position.set(chk.cx, FH + 0.02, 0); gFloor[1].add(cm);
+    var cl = makeLabel('复核区', 20, 6.2, '#e2c4ff'); cl.position.set(chk.cx, FH + 1.4, DEPTH1 * 0.34); gFloor[1].add(cl);
+    COL1.forEach(function(c) {
+      if (!c.dash) return;
+      dashRect(c.w, DEPTH1 + MAIN, c.cx, 0, FH - 0.3, c.dash, gFloor[1]);
+      var t = makeLabel(c.tag, 22, 7, '#' + ('000000' + c.dash.toString(16)).slice(-6));
+      t.position.set(c.cx, FH + 1.8, DEPTH1 * 0.34); gFloor[1].add(t);
+    });
+    COL2.forEach(function(c) {
+      if (!c.dash) return;
+      dashRect(c.w, DEPTH2 + MAIN, c.cx, 0, -0.3, c.dash, gFloor[2]);
+      var t = makeLabel(c.tag, 22, 7, '#' + ('000000' + c.dash.toString(16)).slice(-6));
+      t.position.set(c.cx, 1.8, 0); gFloor[2].add(t);
+    });
+    [ORG1 + B1.span * 0.36, ORG1 + B1.span * 0.68].forEach(function(x) {
+      var p = new THREE.Mesh(new THREE.BoxGeometry(1.1, FH, 1.1),
+        new THREE.MeshStandardMaterial({ color: 0xb07de0, emissive: 0x6a2ea6, metalness: .4, roughness: .5 }));
+      p.position.set(x, FH / 2, 0); scene.add(p);
+    });
+    ray = new THREE.Raycaster(); mPos = new THREE.Vector2();
+  }
+  function fitZoom(b, pad) {
+    if (!b || !camera) return;
+    camera.updateMatrixWorld(); controls.update();
+    var inv = new THREE.Matrix4().copy(camera.matrixWorldInverse), p = new THREE.Vector3();
+    var px0 = 1e9, px1 = -1e9, py0 = 1e9, py1 = -1e9;
+    for (var i = 0; i < 8; i++) {
+      p.set((i & 1) ? b[1] : b[0], (i & 2) ? b[3] : b[2], (i & 4) ? b[5] : b[4]).applyMatrix4(inv);
+      if (p.x < px0) px0 = p.x; if (p.x > px1) px1 = p.x;
+      if (p.y < py0) py0 = p.y; if (p.y > py1) py1 = p.y;
+    }
+    var sx = (px1 - px0) * (pad || 1.14), sy = (py1 - py0) * (pad || 1.14);
+    camera.zoom = Math.max(0.02, Math.min(24, Math.min(FRUS * aspect / Math.max(1, sx), FRUS / Math.max(1, sy))));
+    camera.updateProjectionMatrix();
+  }
+  function curTargetBox() {
+    if (focusK && ZMAP[focusK] && ZMAP[focusK].capBox) return ZMAP[focusK].capBox;
+    return bandBox(curFloor === 'all' ? 0 : (curFloor === 'f2' ? 2 : 1));
+  }
+  function setCam() {
+    var b = curTargetBox();
+    var cx = (b[0] + b[1]) / 2, cy = (b[2] + b[3]) / 2, cz = (b[4] + b[5]) / 2;
+    var pos = (view === 'plan') ? { x: cx + 0.01, y: cy + 620, z: cz + 0.01 } : { x: cx + 210, y: cy + 190, z: cz + 255 };
+    controls.setView(pos, { x: cx, y: cy, z: cz });
+    curBox = b; fitZoom(b, 1.14);
+  }
+  function renderAll() {
+    if (HAS3 && scene && camera) {
+      gFloor[1].visible = (curFloor === 'all' || curFloor === 'f1');
+      gFloor[2].visible = (curFloor === 'all' || curFloor === 'f2');
+      controls.update(); renderer.render(scene, camera);
+    } else draw2D();
+    placeCards();
+  }
+  function fit() { if (HAS3) setCam(); renderAll(); }
+  function resize() {
+    var W = stage.clientWidth, H = stage.clientHeight;
+    if (!W || !H) return;
+    aspect = W / Math.max(1, H);
+    if (HAS3 && renderer && camera) {
+      renderer.setSize(W, H);
+      camera.left = -FRUS * aspect / 2; camera.right = FRUS * aspect / 2;
+      camera.top = FRUS / 2; camera.bottom = -FRUS / 2;
+      camera.updateProjectionMatrix(); fitZoom(curBox, 1.14);
+    }
+    renderAll();
+  }
+  function tools() {
+    var el = document.getElementById('tools');
+    var list = (curFloor === 'all') ? ZONES : ZONES.filter(function(z) { return z.floor === curFloor; });
+    el.innerHTML = '<button data-k="ALL"' + (focusK ? '' : ' class="on"') + '>全景</button>' +
+      list.map(function(z) { return '<button data-k="' + z.k + '"' + (focusK === z.k ? ' class="on"' : '') + '>' + z.k + '·' + z.name + '</button>'; }).join('');
+    el.querySelectorAll('button').forEach(function(b) {
+      b.onclick = function() {
+        el.querySelectorAll('button').forEach(function(x) { x.classList.remove('on'); }); b.classList.add('on');
+        var k = b.dataset.k;
+        if (k === 'ALL') { focusK = null; document.getElementById('detail').textContent = ''; }
+        else {
+          var z = ZMAP[k]; focusK = k;
+          document.getElementById('detail').innerHTML = '<b>' + z.k + ' ' + z.name + '</b> · 在库 <b>' + num(z.qty) + '</b> 件 · 可用 ' + num(z.avail) +
+            ' · 锁定 ' + num(z.lock) + ' · SKU <b>' + num(z.sku) + '</b> · 占用库位 ' + num(z.bins) + ' · 通道 ' + z.aisles + ' · 主力品类 ' + z.topCat;
+        }
+        fit();
+      };
+    });
+  }
+  function bind() {
+    var el = HAS3 ? renderer.domElement : cvEl;
+    el.onpointermove = function(e) {
+      if (!HAS3) { tip.style.display = 'none'; return; }
+      var r = stage.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+      mPos.x = (px / Math.max(1, r.width)) * 2 - 1; mPos.y = -(py / Math.max(1, r.height)) * 2 + 1;
+      ray.setFromCamera(mPos, camera);
+      var hit = ray.intersectObjects(pickBoxes, false)[0];
+      if (hit) {
+        var z = ZMAP[hit.object.userData.zk];
+        tip.style.display = 'block'; tip.style.left = (px + 12) + 'px'; tip.style.top = (py + 12) + 'px';
+        tip.innerHTML = '<b>' + z.k + ' ' + z.name + '</b><br>在库 ' + num(z.qty) + ' 件 · 可用 ' + num(z.avail) + ' · 锁定 ' + num(z.lock) + ' · SKU ' + num(z.sku) + ' · 库位 ' + num(z.bins);
+      } else tip.style.display = 'none';
+    };
+    el.onpointerleave = function() { tip.style.display = 'none'; };
+    window._activeResizeFn = resize;
+    if (!THREE_STATE.animStarted) {
+      THREE_STATE.animStarted = true;
+      window.addEventListener('resize', function() { if (window._activeResizeFn) window._activeResizeFn(); });
+      if (window.ResizeObserver) new ResizeObserver(function() { if (window._activeResizeFn) window._activeResizeFn(); }).observe(stage);
+      (function tick() {
+        if (THREE_STATE.controls && THREE_STATE.renderer && THREE_STATE.scene && THREE_STATE.camera) {
+          THREE_STATE.controls.autoRotate = !!window._autoRotFlag;
+          if (THREE_STATE.controls.autoRotate) {
+            THREE_STATE.controls.update();
+            THREE_STATE.renderer.render(THREE_STATE.scene, THREE_STATE.camera);
+          }
+        }
+        requestAnimationFrame(tick);
+      })();
+    }
+  }
+  function setFloor(f) { curFloor = f; tools(); fit(); }
+  function sw(el) { ['fAll', 'f1', 'f2'].forEach(function(id) { document.getElementById(id).classList.remove('on'); }); el.classList.add('on'); }
+  sw(document.getElementById('fAll'));
+  document.getElementById('fAll').onclick = function() { sw(this); setFloor('all'); };
+  document.getElementById('f1').onclick = function() { sw(this); setFloor('f1'); };
+  document.getElementById('f2').onclick = function() { sw(this); setFloor('f2'); };
+  document.getElementById('btn3D').classList.add('on');
+  document.getElementById('btnPlan').classList.remove('on');
+  document.getElementById('btn3D').onclick = function() { this.classList.add('on'); document.getElementById('btnPlan').classList.remove('on'); view = '3d'; fit(); };
+  document.getElementById('btnPlan').onclick = function() { this.classList.add('on'); document.getElementById('btn3D').classList.remove('on'); view = 'plan'; fit(); };
+  window._autoRotFlag = false;
+  document.getElementById('rot').classList.remove('on');
+  document.getElementById('rot').onclick = function() { rot = !rot; window._autoRotFlag = rot; this.classList.toggle('on', rot); };
+  document.getElementById('gotoDetail').onclick = function() { document.getElementById('tbl').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  document.getElementById('full').onclick = function() { if (document.fullscreenElement) document.exitFullscreen(); else document.getElementById('wrap').requestFullscreen(); setTimeout(resize, 300); };
+  document.getElementById('theme').onclick = function() { document.body.classList.toggle('light'); this.textContent = document.body.classList.contains('light') ? '深色' : '浅色'; };
+
+  function boot3d() {
+    mkCards();
+    if (HAS3) { try { init3(); } catch (e) { HAS3 = false; if (window.console) console.warn('3D init fallback', e); } }
+    if (!HAS3) { app3.style.display = 'none'; boot3.style.display = 'block'; }
+    tools(); bind(); fit(); resize();
+  }
+
+  /* ============ 进出存分布 / 整仓业务总表 / 环节指标明细 ============ */
+  function buildDays() {
+    if (D.days && D.days.length) return D.days.map(function(d) { return { date: d.date, groups: d.groups || {} }; });
+    var g = {}; GROUPS.forEach(function(G) { g[G.n] = { in: null, pick: null, stock: gsum(G, 'qty') }; });
+    return [{ date: D.dataDate, groups: g }];
+  }
+  var DAYS = buildDays();
+  function iso(d) { return d.slice(0, 7); }
+  function weekKey(d) {
+    var t = new Date(d + 'T00:00:00'); var wd = (t.getDay() + 6) % 7; t.setDate(t.getDate() - wd);
+    return t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
+  }
+  function agg(mode) {
+    var mp = {};
+    DAYS.forEach(function(d) {
+      var key = mode === 'day' ? d.date : (mode === 'week' ? weekKey(d.date) : iso(d.date));
+      if (!mp[key]) mp[key] = { date: key, groups: {} };
+      var t = mp[key];
+      Object.keys(d.groups).forEach(function(gn) {
+        var v = d.groups[gn], o = t.groups[gn] || (t.groups[gn] = { in: null, pick: null, stock: null });
+        if (v['in'] != null) o['in'] = (o['in'] == null ? 0 : o['in']) + v['in'];
+        if (v.pick != null) o.pick = (o.pick == null ? 0 : o.pick) + v.pick;
+        if (v.stock != null) o.stock = v.stock;
+      });
+    });
+    return Object.keys(mp).sort().map(function(k) { return mp[k]; });
+  }
+  var mode = 'day', selMonth = '', tab = 'flow';
+  function curDays() { var a = agg(mode); if (selMonth) a = a.filter(function(d) { return iso(d.date) === selMonth; }); return a; }
+  function pct(v, t) { return (v == null || !t) ? '—' : (v / t * 100).toFixed(1) + '%'; }
+  function cell(v, t, cls) { return '<td class="' + cls + '"><b>' + (v == null ? '—' : num(v)) + '</b><span class="pc">' + pct(v, t) + '</span></td>'; }
+  function renderFlow() {
+    var ds = curDays();
+    var html = '<table class="flow"><tr class="h1"><th class="grp" rowspan="2"></th>';
+    ds.forEach(function(d) { html += '<th colspan="3">' + d.date.slice(5) + '</th>'; });
+    html += '</tr><tr class="h2">'; ds.forEach(function() { html += '<th>上架</th><th>库存</th><th>拣货</th>'; }); html += '</tr>';
+    var colTotals = ds.map(function(d) {
+      var si = null, sp = null, ss = 0;
+      GROUPS.forEach(function(G) {
+        var v = d.groups[G.n] || {};
+        if (v['in'] != null) si = (si == null ? 0 : si) + v['in'];
+        if (v.pick != null) sp = (sp == null ? 0 : sp) + v.pick;
+        ss += v.stock || 0;
+      });
+      return { si: si, sp: sp, ss: ss };
+    });
+    GROUPS.forEach(function(G) {
+      html += '<tr><td class="grp">' + G.n + '</td>';
+      ds.forEach(function(d, idx) {
+        var v = d.groups[G.n] || {}, ct = colTotals[idx];
+        html += cell(v['in'], ct.si, 'in') + cell(v.stock, ct.ss, 'stk') + cell(v.pick, ct.sp, 'pk');
+      });
+      html += '</tr>';
+    });
+    html += '<tr class="sum"><td class="grp">合计</td>';
+    ds.forEach(function(d, idx) {
+      var ct = colTotals[idx];
+      html += cell(ct.si, ct.si, 'in') + cell(ct.ss, ct.ss, 'stk') + cell(ct.sp, ct.sp, 'pk');
+    });
+    html += '</tr></table>';
+    document.getElementById('flowBox').innerHTML = html;
+    var noFlow = DAYS.every(function(d) { return Object.keys(d.groups).every(function(k) { return d.groups[k]['in'] == null && d.groups[k].pick == null; }); });
+    document.getElementById('flowNote').innerHTML =
+      '口径：<b>库存</b>=当日该分区各库区在库件数之和（来源：每日库存日报 ' + D.dataDate + '），百分号为占当列全仓在库比例；' +
+      '<b>上架 / 拣货</b>来自业务流水（流水文件）：上架=Transaction Type 为 PUT_AWAY 的 Quantity 求和，拣货=Transaction Type 为 PICKING 的 Quantity 求和；' +
+      (noFlow ? '当前尚未导入流水 Excel，故显示“—”。' : '已按流水逐日汇总并缓存在浏览器本地，可按日/周/月查看。') + '<br>' +
+      '日期列随导入的天数自动扩展；按周=自然周（周一为始），按月=自然月；区间内“库存”取最后一日值，“上架/拣货”取区间求和。';
+  }
+  function renderAllZ() {
+    var f1 = ZONES.filter(function(z) { return z.floor === 'f1'; }), f2 = ZONES.filter(function(z) { return z.floor === 'f2'; });
+    function sm(a, f) { var s = 0; a.forEach(function(z) { s += z[f] || 0; }); return s; }
+    function row(n, a) { return '<tr><td><b>' + n + '</b></td><td class="n">' + num(sm(a, 'sku')) + '</td><td class="n">' + num(sm(a, 'bins')) + '</td><td class="n">' + num(sm(a, 'qty')) + '</td><td class="n">' + num(sm(a, 'avail')) + '</td><td class="n">' + num(sm(a, 'lock')) + '</td><td class="n">' + pct(sm(a, 'qty'), T.qty) + '</td></tr>'; }
+    var html = '<table><tr><th>范围</th><th class="n">SKU数</th><th class="n">占用库位</th><th class="n">在库件数</th><th class="n">可用量</th><th class="n">锁定量</th><th class="n">占全仓</th></tr>';
+    html += row('一楼 1F', f1) + row('二楼 2F', f2) + row('整仓合计', ZONES) + '</table>';
+    html += '<table><tr><th>库区</th><th>楼层</th><th class="n">SKU数</th><th class="n">占用库位</th><th class="n">在库件数</th><th class="n">可用量</th><th class="n">锁定量</th><th class="n">占本层</th></tr>';
+    html += ZONES.map(function(z) {
+      var a = z.floor === 'f1' ? f1 : f2;
+      return '<tr><td><b>' + z.k + '</b> ' + z.name + '</td><td>' + (z.floor === 'f1' ? '1F' : '2F') + '</td><td class="n">' + num(z.sku) + '</td><td class="n">' + num(z.bins) + '</td><td class="n">' + num(z.qty) + '</td><td class="n">' + num(z.avail) + '</td><td class="n">' + num(z.lock) + '</td><td class="n">' + pct(z.qty, sm(a, 'qty')) + '</td></tr>';
+    }).join('') + '</table>';
+    document.getElementById('flowBox').innerHTML = html;
+    document.getElementById('flowNote').innerHTML = '整仓业务总表：数值全部来自 ' + D.dataDate + ' 库存日报（' + num(T.sku) + ' 个 SKU（全局去重） / ' + num(T.bins) + ' 个占用库位聚合）；占本层 = 该库区在库件数 ÷ 所在楼层在库件数。';
+  }
+  function renderStep() {
+    var latestDay = (rawPayload && rawPayload.daily && rawPayload.daily.length) ? rawPayload.daily[rawPayload.daily.length - 1] : null;
+    var putVal = (latestDay && latestDay.putaway > 0) ? latestDay.putaway : null;
+    var pickVal = (latestDay && latestDay.picking > 0) ? latestDay.picking : null;
+    var rows = [
+      ['入库上架', '当日上架件数', putVal, putVal != null ? '来源：当日业务流水 PUT_AWAY' : '导入流水 Excel 后自动显示'],
+      ['在库存储', '在库件数', T.qty, '占用 ' + num(T.bins) + ' 个库位'],
+      ['在库存储', '可用量', T.avail, '占在库 ' + pct(T.avail, T.qty)],
+      ['在库存储', '锁定量', T.lock, '占在库 ' + pct(T.lock, T.qty)],
+      ['拣货出库', '当日拣货件数', pickVal, pickVal != null ? '来源：当日业务流水 PICKING' : '导入流水 Excel 后自动显示'],
+      ['库存结构', 'SKU总数', T.sku, '覆盖 ' + T.zones + ' 个库区'],
+      ['库存结构', '品类数', CATS.length, '明细见下表']
+    ];
+    var html = '<table><tr><th>环节</th><th>指标</th><th class="n">数值</th><th>占比 / 说明</th></tr>';
+    html += rows.map(function(r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td class="n">' + (r[2] == null ? '—' : num(r[2])) + '</td><td>' + r[3] + '</td></tr>'; }).join('') + '</table>';
+    html += '<table><tr><th>品类</th><th class="n">SKU数</th><th class="n">在库件数</th><th class="n">占全仓</th></tr>';
+    html += CATS.map(function(c) { return '<tr><td>' + c.name + '</td><td class="n">' + num(c.sku) + '</td><td class="n">' + num(c.qty) + '</td><td class="n">' + pct(c.qty, T.qty) + '</td></tr>'; }).join('') + '</table>';
+    document.getElementById('flowBox').innerHTML = html;
+    document.getElementById('flowNote').innerHTML = '环节指标明细：入库 → 在库 → 出库三环节；支持浏览器本地直接导入最新库存与流水 Excel 文件更新。';
+  }
+  function renderPanel() { if (tab === 'flow') renderFlow(); else if (tab === 'allz') renderAllZ(); else renderStep(); }
+  function fillMon() {
+    var s = document.getElementById('mon'), ms = [];
+    DAYS.forEach(function(d) { var m = iso(d.date); if (ms.indexOf(m) < 0) ms.push(m); }); ms.sort();
+    s.innerHTML = '<option value="">全部月份</option>' + ms.map(function(m) { return '<option value="' + m + '"' + (m === selMonth ? ' selected' : '') + '>' + m + '</option>'; }).join('');
+  }
+  document.querySelectorAll('.tab').forEach(function(b) {
+    b.onclick = function() {
+      document.querySelectorAll('.tab').forEach(function(x) { x.classList.remove('on'); }); b.classList.add('on');
+      tab = b.dataset.t; renderPanel();
+    };
+  });
+  document.querySelectorAll('.btn.md').forEach(function(b) {
+    b.onclick = function() {
+      document.querySelectorAll('.btn.md').forEach(function(x) { x.classList.remove('on'); }); b.classList.add('on');
+      mode = b.dataset.m; selMonth = ''; fillMon(); renderPanel();
+    };
+  });
+  document.getElementById('mon').onchange = function() { selMonth = this.value; renderPanel(); };
+  document.getElementById('mFirst').onclick = function() { var a = agg(mode); if (a.length) { selMonth = iso(a[0].date); fillMon(); renderPanel(); } };
+  document.getElementById('mLast').onclick = function() { var a = agg(mode); if (a.length) { selMonth = iso(a[a.length - 1].date); fillMon(); renderPanel(); } };
+  fillMon(); renderPanel();
+
+  boot3d();
+}
+
+/* ================= 5. 绑定本地导入、目录流式遍历、拖拽上传、缓存管理与启动 ================= */
+async function collectXlsxFromDirHandle(dirHandle, prefix, out, onScan) {
+  for await (var entry of dirHandle.values()) {
+    var rel = prefix ? (prefix + '/' + entry.name) : entry.name;
+    if (entry.kind === 'directory') {
+      await collectXlsxFromDirHandle(entry, rel, out, onScan);
+    } else if (entry.kind === 'file') {
+      var low = entry.name.toLowerCase();
+      if (low.endsWith('.xlsx') && !entry.name.startsWith('~$')) {
+        var f = await entry.getFile();
+        out.push({ file: f, relPath: rel });
+        if (onScan && out.length % 20 === 0) onScan(out.length);
+      }
+    }
+  }
+}
+
+function readEntryFilesRecursive(entry, prefix, out) {
+  return new Promise(function(resolve) {
+    if (!entry) { resolve(); return; }
+    if (entry.isFile) {
+      var low = (entry.name || '').toLowerCase();
+      if (!low.endsWith('.xlsx') || entry.name.startsWith('~$')) { resolve(); return; }
+      entry.file(function(f) {
+        out.push({ file: f, relPath: prefix ? (prefix + '/' + entry.name) : entry.name });
+        resolve();
+      }, function() { resolve(); });
+    } else if (entry.isDirectory) {
+      var dirReader = entry.createReader();
+      var nextPrefix = prefix ? (prefix + '/' + entry.name) : entry.name;
+      (function readBatch() {
+        dirReader.readEntries(function(entries) {
+          if (!entries || !entries.length) { resolve(); return; }
+          Promise.all(entries.map(function(ent) {
+            return readEntryFilesRecursive(ent, nextPrefix, out);
+          })).then(readBatch);
+        }, function() { resolve(); });
+      })();
+    } else {
+      resolve();
+    }
+  });
+}
+
+var IS_IMPORTING = false;
+
+async function handleImportedFiles(fileItems) {
+  if (!fileItems || !fileItems.length) return;
+  if (IS_IMPORTING) {
+    showToast('当前已有导入任务正在后台运行，请等待完成或先点击“停止导入”。', 3500);
+    return;
+  }
+  IS_IMPORTING = true;
+
+  var modal = document.getElementById('impModal');
+  var fill = document.getElementById('impFill');
+  var pctEl = document.getElementById('impPct');
+  var subEl = document.getElementById('impSub');
+  var statEl = document.getElementById('impStat');
+  var titleEl = document.getElementById('impTitle');
+  var cancelBtn = document.getElementById('btnCancelImp');
+  var maxDays = parseInt((document.getElementById('impDays') || {}).value || '0', 10);
+
+  modal.style.display = 'block';
+  cancelBtn.disabled = false;
+  titleEl.textContent = '准备流式解析（页面保持可操作）';
+  fill.style.width = '4%';
+  pctEl.textContent = '比对中';
+  subEl.textContent = '正在扫描文件并比对本地增量缓存指纹...';
+  statEl.textContent = '待检查 ' + fileItems.length + ' 项';
+
+  try {
+    var t0 = performance.now();
+    var cachedSigs = await LocalStore.loadFileSigs();
+    var res = await BrowserXlsxEngine.processFiles(fileItems, {
+      maxDays: maxDays,
+      cachedSigs: cachedSigs,
+      existingPayload: CURRENT_RAW_PAYLOAD,
+      onMode: function(m) {
+        titleEl.textContent = (m === 'worker')
+          ? '后台线程流式解析中（大屏可流畅操作）'
+          : '分片流式解析中（兼容模式）';
+      },
+      onProgress: function(p) {
+        var pct = p.total ? Math.round(p.done * 100 / p.total) : 100;
+        fill.style.width = Math.max(4, pct) + '%';
+        pctEl.textContent = pct + '%';
+        subEl.textContent = '日期 ' + p.date + ' · ' + p.fileName;
+        statEl.textContent = '进度 ' + p.done + '/' + p.total +
+          (p.skipped ? (' · 已增量跳过 ' + p.skipped + ' 个旧文件') : '');
+      }
+    });
+
+    await LocalStore.save(res.payload);
+    await LocalStore.saveFileSigs(res.parsedSigs);
+    renderDashboard(res.payload);
+
+    var sec = ((performance.now() - t0) / 1000).toFixed(2);
+    modal.style.display = 'none';
+
+    var msg = '';
+    if (res.parsedCount === 0) {
+      msg = '<b>无新增或变更文件</b>（已增量跳过 <b>' + res.skippedCount + '</b> 个历史文件，耗时 ' + sec + 's）。';
+    } else {
+      msg = '<b>' + (res.cancelled ? '已停止导入（保留已完成日期）：' : '导入成功并已持久化保存！') + '</b><br>' +
+        '新解析 <b>' + res.parsedCount + '</b> 个文件' +
+        (res.skippedCount ? ('，增量跳过 <b>' + res.skippedCount + '</b> 个') : '') +
+        ' · 最新日期 <b>' + res.payload.date + '</b> · 累计 <b>' + res.payload.daily.length + '</b> 天（耗时 ' + sec + 's）';
+    }
+    if (res.filteredOutDays > 0) {
+      msg += '<br><span style="color:#8fb2d8">提示：当前已按“近' + maxDays + '天”过滤较早的 ' + res.filteredOutDays + ' 天数据；如需全部历史，请切换右上角为“全部日期”后重新导入。</span>';
+    }
+    if (res.noDateCount > 0) { msg += '<br><span style="color:#8fb2d8">已按规则跳过 ' + res.noDateCount + ' 个无日期文件</span>'; }
+    if (res.failedFiles && res.failedFiles.length) {
+      msg += '<br><span style="color:#f0b429">已自动跳过 ' + res.failedFiles.length + ' 个异常文件</span>';
+    }
+    showToast(msg, 6500);
+  } catch (err) {
+    console.error(err);
+    modal.style.display = 'none';
+    showToast('<span style="color:#ff7b7b"><b>导入失败：</b>' + (err && err.message ? err.message : String(err)) + '</span>', 6500);
+  } finally {
+    IS_IMPORTING = false;
+  }
+}
+
+(function initApp() {
+  var btnDir = document.getElementById('btnImpDir');
+  var btnFiles = document.getElementById('btnImpFiles');
+  var btnClear = document.getElementById('btnClearCache');
+  var btnCancel = document.getElementById('btnCancelImp');
+  var inpDir = document.getElementById('inpDir');
+  var inpFiles = document.getElementById('inpFiles');
+  var dropMask = document.getElementById('dropMask');
+
+  btnCancel.onclick = function() {
+    btnCancel.disabled = true;
+    document.getElementById('impTitle').textContent = '正在安全停止并保存已完成日期...';
+    BrowserXlsxEngine.cancel();
+  };
+
+  btnDir.onclick = async function() {
+    if (IS_IMPORTING) {
+      showToast('当前已有导入任务正在进行中，请稍候。', 3000);
+      return;
+    }
+    if (window.showDirectoryPicker) {
+      try {
+        var dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+        var modal = document.getElementById('impModal');
+        modal.style.display = 'block';
+        document.getElementById('impTitle').textContent = '正在高速扫描目录中的 Excel...';
+        document.getElementById('impPct').textContent = '扫描中';
+        document.getElementById('impFill').style.width = '8%';
+        document.getElementById('impSub').textContent = '根目录：' + dirHandle.name;
+        document.getElementById('impStat').textContent = '已发现 0 个 .xlsx 文件';
+        var collected = [];
+        await collectXlsxFromDirHandle(dirHandle, dirHandle.name, collected, function(n) {
+          document.getElementById('impStat').textContent = '已发现 ' + n + ' 个 .xlsx 文件';
+        });
+        if (!collected.length) {
+          modal.style.display = 'none';
+          showToast('未在该文件夹中找到任何 .xlsx 文件。', 4000);
+          return;
+        }
+        await handleImportedFiles(collected);
+        return;
+      } catch (e) {
+        document.getElementById('impModal').style.display = 'none';
+        if (e && e.name === 'AbortError') return;
+        // 其余情况（如 file:// 受限）静默回退至传统目录选择器
+      }
+    }
+    inpDir.value = '';
+    inpDir.click();
+  };
+
+  btnFiles.onclick = function() { inpFiles.value = ''; inpFiles.click(); };
+  inpDir.onchange = function(e) { handleImportedFiles(Array.from(e.target.files || [])); };
+  inpFiles.onchange = function(e) { handleImportedFiles(Array.from(e.target.files || [])); };
+
+  btnClear.onclick = async function() {
+    if (IS_IMPORTING) {
+      showToast('请先停止当前导入后再清空缓存。', 3000);
+      return;
+    }
+    await LocalStore.clear();
+    renderDashboard(null);
+    showToast('已清空浏览器本地缓存与文件指纹记录，恢复为内置初始快照。', 3500);
+  };
+
+  // 全屏拖拽导入支持（同时支持拖入多份 Excel 或直接拖入整个文件夹）
+  var dragCounter = 0;
+  window.addEventListener('dragenter', function(e) {
+    e.preventDefault();
+    dragCounter++;
+    dropMask.style.display = 'flex';
+  });
+  window.addEventListener('dragleave', function(e) {
+    e.preventDefault();
+    dragCounter--;
+    if (dragCounter <= 0) { dragCounter = 0; dropMask.style.display = 'none'; }
+  });
+  window.addEventListener('dragover', function(e) { e.preventDefault(); });
+  window.addEventListener('drop', async function(e) {
+    e.preventDefault();
+    dragCounter = 0;
+    dropMask.style.display = 'none';
+    if (!e.dataTransfer) return;
+
+    var dtItems = e.dataTransfer.items;
+    if (dtItems && dtItems.length && dtItems[0].webkitGetAsEntry) {
+      var entries = [];
+      for (var i = 0; i < dtItems.length; i++) {
+        var ent = dtItems[i].webkitGetAsEntry();
+        if (ent) entries.push(ent);
+      }
+      var collected = [];
+      for (var j = 0; j < entries.length; j++) {
+        await readEntryFilesRecursive(entries[j], '', collected);
+      }
+      if (collected.length) {
+        handleImportedFiles(collected);
+        return;
+      }
+    }
+    if (e.dataTransfer.files && e.dataTransfer.files.length) {
+      handleImportedFiles(Array.from(e.dataTransfer.files));
+    }
+  });
+
+  // 启动时优先从浏览器 IndexedDB 读取持久化数据
+  LocalStore.load().then(function(saved) {
+    renderDashboard(saved);
+    if (saved && saved.date) {
+      showToast('已自动加载浏览器本地缓存数据（最新日期：' + saved.date + '，共 ' + (saved.daily ? saved.daily.length : 1) + ' 天）', 3200);
+    }
+  });
 })();
 </script>
+<!-- ===== 精准导出 CURRENT_RAW_PAYLOAD 为 dashboard-data.js ===== -->
 <script>
 (function(){
-"use strict";
-var ZONES=D.zones, CATS=D.categories, TOP=D.topSkus, T=D.total;
-var num=function(n){return (n||0).toLocaleString();};
+  const isLocal = location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  const isAdmin = new URLSearchParams(location.search).get('admin') === '1';
 
-document.getElementById('src').textContent=(D.liveFile?('数据源：桌面「智慧仓库/库存数据」最新日报 '+D.liveFile+'（'+(D.liveUpdated||'')+'）'):'内置示例数据（未连本机服务）')+' · 数据日期 '+D.dataDate;
+  // 互联网端默认隐藏导入/缓存按钮
+  if (!isLocal && !isAdmin) {
+    ['impDays', 'btnImpDir', 'btnImpFiles', 'btnClearCache'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+    return;
+  }
 
-var kp=[['总在库件数',num(T.qty),'var(--yellow)'],['SKU总数',num(T.sku),'#fff'],
- ['占用库位',num(T.bins),'#fff'],['可用量',num(T.avail),'var(--green)'],
- ['锁定量',num(T.lock),'var(--purple)'],['在库库区数',ZONES.length,'#fff']];
-document.getElementById('kpis').innerHTML=kp.map(function(k){
- return '<div class="kpi"><h4>'+k[0]+'</h4><div class="v" style="color:'+k[2]+'">'+k[1]+'</div></div>';}).join('');
+  const hdr = document.querySelector('.hdr-r');
+  if (!hdr) return;
 
-document.getElementById('hdSub').textContent='';
-ZONES.forEach(function(z){z.flow=null;if(D.flows&&D.flows[z.k])z.flow=D.flows[z.k];});
-var maxq=Math.max.apply(0,ZONES.map(function(z){return z.qty;}));
-document.getElementById('rank').innerHTML=ZONES.map(function(z){
- return '<div class="row"><div class="top"><span>'+z.k+' · '+z.name+'</span><i>'+num(z.qty)+'</i></div>'+
- '<div class="bar"><i style="width:'+(z.qty/maxq*100).toFixed(1)+'%"></i></div></div>';}).join('');
+  const btnPub = document.createElement('button');
+  btnPub.className = 'btn on';
+  btnPub.id = 'btnExportPub';
+  btnPub.textContent = '导出发布数据';
+  hdr.appendChild(btnPub);
 
-// ============ 库区库存明细表（支持按日期筛选及前后日快速切换） ============
-var CH_DATES=(D.dayChannels?Object.keys(D.dayChannels).sort():[]);
-var tblDate=CH_DATES.length?CH_DATES[CH_DATES.length-1]:null;
+  function safeStringify(obj) {
+    const seen = new WeakSet();
+    return JSON.stringify(obj, (key, value) => {
+      if (typeof value === 'object' && value !== null) {
+        if (seen.has(value)) return undefined;
+        seen.add(value);
+      }
+      return value;
+    });
+  }
 
-function getDetailRow(z){
-  var dayMap=(tblDate&&D.dayChannels&&D.dayChannels[tblDate])?D.dayChannels[tblDate]:null;
-  if(dayMap){
-    var rec=dayMap[z.k];
-    if(rec){
-      return {
-        sku: rec.sku!=null?rec.sku:0,
-        bins: rec.bins!=null?rec.bins:0,
-        qty: rec.qty!=null?rec.qty:0,
-        avail: rec.avail!=null?rec.avail:0,
-        lock: rec.lock!=null?rec.lock:0,
-        aisles: (rec.aisles&&rec.aisles>0)?rec.aisles:z.aisles
-      };
+  btnPub.addEventListener('click', () => {
+    // 优先读取最新导入的 CURRENT_RAW_PAYLOAD，其次兼容 EMBEDDED
+    const payloadObj = window.CURRENT_RAW_PAYLOAD || window.EMBEDDED;
+    const targetVar = window.CURRENT_RAW_PAYLOAD ? 'CURRENT_RAW_PAYLOAD' : 'EMBEDDED';
+
+    if (!payloadObj || typeof payloadObj !== 'object') {
+      alert('未检测到 CURRENT_RAW_PAYLOAD 或 EMBEDDED 数据，请先完成文件夹导入。');
+      return;
     }
-    return {sku:0, bins:0, qty:0, avail:0, lock:0, aisles:z.aisles};
-  }
-  return {sku:z.sku||0, bins:z.bins||0, qty:z.qty||0, avail:z.avail||0, lock:z.lock||0, aisles:z.aisles||0};
-}
 
-function renderTbl(){
-  var body=document.getElementById('tblBody'); if(!body)return;
-  var sum={sku:0, bins:0, qty:0, avail:0, lock:0, aisles:0};
-  var rowsHtml=ZONES.map(function(z){
-    var r=getDetailRow(z);
-    sum.sku+=r.sku; sum.bins+=r.bins; sum.qty+=r.qty; sum.avail+=r.avail; sum.lock+=r.lock; sum.aisles+=r.aisles;
-    return '<tr><td><b>'+z.k+'</b></td><td>'+(z.floor==='f1'?'1F':'2F')+'</td><td>'+z.name+'</td>'+
-      '<td class="n">'+num(r.sku)+'</td><td class="n">'+num(r.bins)+'</td><td class="n">'+num(r.qty)+'</td>'+
-      '<td class="n">'+num(r.avail)+'</td><td class="n">'+num(r.lock)+'</td><td class="n">'+r.aisles+'</td><td>'+z.topCat+'</td></tr>';
-  }).join('');
-  var sumHtml='<tr style="background:rgba(61,139,255,.10);font-weight:700">'+
-    '<td colspan="3">合计（'+(tblDate||D.dataDate)+'）</td>'+
-    '<td class="n">'+num(sum.sku)+'</td><td class="n">'+num(sum.bins)+'</td><td class="n">'+num(sum.qty)+'</td>'+
-    '<td class="n">'+num(sum.avail)+'</td><td class="n">'+num(sum.lock)+'</td><td class="n">'+sum.aisles+'</td><td>—</td></tr>';
-  body.innerHTML='<table><tr><th>库区</th><th>楼层</th><th>所属区</th><th class="n">SKU数</th><th class="n">占用库位</th><th class="n">在库件数</th><th class="n">可用量</th><th class="n">锁定量</th><th class="n">通道数</th><th>主力品类</th></tr>'+
-    rowsHtml+sumHtml+'</table>';
-}
+    btnPub.disabled = true;
+    btnPub.textContent = '正在导出...';
 
-function syncTblControls(){
-  var sel=document.getElementById('tblDateSel');
-  if(sel && tblDate) sel.value=tblDate;
-  var idx=CH_DATES.indexOf(tblDate);
-  var prevBtn=document.getElementById('tblPrev');
-  var nextBtn=document.getElementById('tblNext');
-  if(prevBtn) prevBtn.disabled=(idx<=0);
-  if(nextBtn) nextBtn.disabled=(idx<0 || idx>=CH_DATES.length-1);
-}
+    setTimeout(() => {
+      try {
+        const jsonStr = safeStringify(payloadObj);
+        const content = `// 导出时间：${new Date().toLocaleString()}\nwindow.${targetVar} = ${jsonStr};\n`;
+        const blob = new Blob([content], { type: 'application/javascript;charset=utf-8' });
+        const sizeMB = (blob.size / 1024 / 1024).toFixed(2);
 
-function renderTblSel(){
-  var sel=document.getElementById('tblSel'); if(!sel)return;
-  if(CH_DATES.length){
-    sel.innerHTML='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
-      '<span style="color:var(--sub);font-size:12px">筛选日期：</span>'+
-      '<select id="tblDateSel" class="b" style="padding:4px 10px;font-size:12px">'+
-      CH_DATES.map(function(d){return '<option value="'+d+'"'+(d===tblDate?' selected':'')+'>'+d+'</option>';}).join('')+
-      '</select>'+
-      '<button class="btn" id="tblPrev">前一天</button>'+
-      '<button class="btn" id="tblNext">后一天</button>'+
-      '<button class="btn" id="tblLatest">最新日期</button>'+
-      '<span style="color:var(--sub);font-size:11px;margin-left:4px">共 '+CH_DATES.length+' 个可选日期</span>'+
-      '</div>';
-    sel.querySelector('#tblDateSel').onchange=function(){
-      tblDate=this.value; syncTblControls(); renderTbl();
-    };
-    sel.querySelector('#tblPrev').onclick=function(){
-      var i=CH_DATES.indexOf(tblDate);
-      if(i>0){ tblDate=CH_DATES[i-1]; syncTblControls(); renderTbl(); }
-    };
-    sel.querySelector('#tblNext').onclick=function(){
-      var i=CH_DATES.indexOf(tblDate);
-      if(i>=0 && i<CH_DATES.length-1){ tblDate=CH_DATES[i+1]; syncTblControls(); renderTbl(); }
-    };
-    sel.querySelector('#tblLatest').onclick=function(){
-      if(CH_DATES.length){ tblDate=CH_DATES[CH_DATES.length-1]; syncTblControls(); renderTbl(); }
-    };
-    syncTblControls();
-  } else {
-    sel.innerHTML='<span style="color:var(--sub);font-size:11px">当前展示内置快照数据（'+D.dataDate+'）</span>';
-  }
-}
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'dashboard-data.js';
+        a.click();
+        URL.revokeObjectURL(a.href);
 
-document.getElementById('tbl').innerHTML='<div id="tblSel" style="margin:6px 0 8px"></div><div id="tblBody" class="tscroll" style="margin-top:0"></div>';
-renderTblSel(); renderTbl();
-
-/* ============ 仓库各区简图：真 3D 货架构件 ============ */
-var ZMAP = {}; ZONES.forEach(function (z) { ZMAP[z.k] = z; });
-var GROUPS = [
-  { n: 'A4区 YA·YB', keys: ['YA', 'YB'] }, { n: 'A3区 YC·YD', keys: ['YC', 'YD'] },
-  { n: 'A1区 YE·YF·YM', keys: ['YE', 'YF', 'YM'] }, { n: 'A6区 YL·YK', keys: ['YL', 'YK'] },
-  { n: 'A7区 YJ·YI', keys: ['YJ', 'YI'] }
-];
-var CARDS = [
-  { fl: '1F', band: 1, lab: 'A1区 YE·YF·YM', keys: ['YE', 'YF', 'YM'] },
-  { fl: '1F', band: 1, lab: 'A3区 YC·YD', keys: ['YC', 'YD'] },
-  { fl: '1F', band: 1, lab: 'A4区 YA·YB', keys: ['YA', 'YB'] },
-  { fl: '2F', band: 2, lab: 'A6区 YL·YK', keys: ['YL', 'YK'] },
-  { fl: '2F', band: 2, lab: 'A7区 YJ·YI', keys: ['YJ', 'YI'] }
-];
-
-var stage = document.getElementById('stage'), tip = document.getElementById('tip');
-var app3 = document.getElementById('app3'), ovl = document.getElementById('ovl');
-var cvEl = document.getElementById('cv'), ctx2 = cvEl.getContext('2d');
-var boot3 = document.getElementById('boot3');
-var curFloor = 'all', view = '3d', rot = false, focusK = null;
-var HAS3 = (typeof THREE !== 'undefined');
-
-var CH = 2.15, GRP = 1.62, LH = 1.05, BH = 0.86, BW = 1.42, BD = 1.28;
-var RIN = 7.5, MAIN = 16, VROAD = 13, LEVELS = 5;
-var FH = 82;
-function BY(b) { return b === 1 ? FH : 0; }
-var CC = { hi: 0xd99a2b, mid: 0x8fc0e8, lo: 0x3f6f9e, frame: 0x74889e, rail: 0x4a5f76,
-           road: 0x24415f, pad: 0x15243a, grid: 0x1d3a5e, slab: 0x0c1526 };
-
-function hash(s) { var x = 2166136261; for (var i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0) / 4294967295; }
-var avgAll = (T.qty || 1) / (T.bins || 1);
-function fillOf(z) { var r = (z.qty / Math.max(1, z.bins)) / (avgAll * 1.9); return Math.max(0.12, Math.min(1, Math.pow(r, 0.55))); }
-function colOf(z) { var t = Math.pow(Math.min(1, z.qty / maxq), 0.5); return t > 0.70 ? CC.hi : (t > 0.26 ? CC.mid : CC.lo); }
-
-function mkBlocks(z) {
-  var nA = Math.max(4, Math.min(56, z.aisles || (z.k === 'YM' ? 5 : 24))),
-      per = Math.ceil(nA / 2),
-      g = (z.floor === 'f1') ? 12 : 10;
-  var out = [{ a: per, g: g, l: LEVELS }];
-  if (nA - per > 0) out.push({ a: nA - per, g: g, l: LEVELS });
-  return out;
-}
-ZONES.forEach(function (z) {
-  z.blocks = mkBlocks(z);
-  var off = 0, slots = 0;
-  z.blocks.forEach(function (b) { b.w = b.a * CH; b.d = b.g * GRP; b.z0 = off; off += b.d + RIN; slots += b.a * b.g * b.l; });
-  z.depth = off - RIN;
-  z.width = Math.max.apply(0, z.blocks.map(function (b) { return b.w; }));
-  z.slots = Math.max(1, slots); z.capBox = null;
-});
-
-var COL1 =[{ z: ['YE', 'YF', 'YM'], tag: 'A1区' }, { sp: 15, tag: '复核区' },{ z: ['YC', 'YD'], tag: 'A3区' },{ z: ['YA', 'YB'], tag: 'A4区' }];
-var COL2 =[{ sp: 26, tag: '入库区', dash: 0xe0a33c }, { z: ['YL', 'YK'], tag: 'A6区' }, { z: ['YJ', 'YI'], tag: 'A7区' },{ sp: 30, tag: '未启用区', dash: 0x6d7f96 }];
-function calcBand(cols) {
-  var W = 0, offs = [];
-  cols.forEach(function (c) {
-    c.w = c.sp ? c.sp : Math.max.apply(0, c.z.map(function (k) { return ZMAP[k] ? ZMAP[k].width : 0; }));
-    offs.push(W); W += c.w + VROAD;
-  });
-  return { offs: offs, span: W - VROAD };
-}
-var B1 = calcBand(COL1), B2 = calcBand(COL2);
-var ORG1 = 0, ORG2 = (B1.span - B2.span) / 2;
-function placeBand(cols, offs, org, band) {
-  var dep = 0;
-  cols.forEach(function (c, i) {
-    c.cx = org + offs[i] + c.w / 2; c.band = band;
-    if (!c.z) return;
-    c.z.forEach(function (k, j) { var z = ZMAP[k]; if (z) { z.xc = c.cx; z.band = band; z.side = j; } });
-    c.z.forEach(function (k) { var z = ZMAP[k]; if (z) dep = Math.max(dep, z.depth); });
-  });
-  return dep;
-}
-var DEPTH1 = placeBand(COL1, B1.offs, ORG1, 1);
-var DEPTH2 = placeBand(COL2, B2.offs, ORG2, 2);
-function bandHalf(d) { return d / 2 + MAIN / 2; }
-ZONES.forEach(function (z) {
-  var half = bandHalf((z.band === 2) ? DEPTH2 : DEPTH1);
-  z.zc = (z.side === 0) ? -half : half;
-  z.hgt = z.blocks[0].l * LH;
-});
-function floorList(b) { return ZONES.filter(function (z) { return z.band === b; }); }
-function bandBox(b) {
-  var bands = (b === 0) ? [1, 2] : [b];
-  var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
-  bands.forEach(function (bb) {
-    var org = (bb === 2) ? ORG2 : ORG1, sp = (bb === 2) ? B2.span : B1.span, dep = (bb === 2) ? DEPTH2 : DEPTH1;
-    x0 = Math.min(x0, org - 30); x1 = Math.max(x1, org + sp + 30);
-    y0 = Math.min(y0, BY(bb)); y1 = Math.max(y1, BY(bb)) + LEVELS * LH + 8;
-    var h = bandHalf(dep); z0 = Math.min(z0, -h - 14); z1 = Math.max(z1, h + 14);
-  });
-  return [x0, x1, y0, y1, z0, z1];
-}
-var ALLBOX = bandBox(0);
-var CX = (ALLBOX[0] + ALLBOX[1]) / 2, CZ = (ALLBOX[4] + ALLBOX[5]) / 2;
-
-function gsum(g, f) { var s = 0; g.keys.forEach(function (k) { if (ZMAP[k]) s += ZMAP[k][f] || 0; }); return s; }
-function mkCards() {
-  var latestIn = {}, latestPick = {};
-  if (D.days && D.days.length) {
-    CARDS.forEach(function (c) {
-      for (var i = D.days.length - 1; i >= 0; i--) {
-        var g = D.days[i].groups && D.days[i].groups[c.lab];
-        if (g) {
-          if (latestIn[c.lab] == null && g['in'] != null) latestIn[c.lab] = g['in'];
-          if (latestPick[c.lab] == null && g['pick'] != null) latestPick[c.lab] = g['pick'];
+        console.log(`已导出 dashboard-data.js（变量: window.${targetVar}，大小: ${sizeMB} MB）`);
+        if (parseFloat(sizeMB) > 25) {
+          alert(`已导出 dashboard-data.js（约 ${sizeMB} MB）。因原始明细行数较多，文件偏大，上传到 Cloudflare Pages 后首次打开加载可能会稍慢几秒。`);
         }
-        if (latestIn[c.lab] != null && latestPick[c.lab] != null) break;
+      } catch (err) {
+        console.error(err);
+        alert('导出失败，可能是数据量过大导致内存溢出，可按 F12 查看 Console 报错。');
+      } finally {
+        btnPub.disabled = false;
+        btnPub.textContent = '导出发布数据';
       }
-    });
-  }
-  CARDS.forEach(function (c) {
-    c.el = document.createElement('div'); c.el.className = 'card3';
-    c.el.innerHTML = '<div class="chd"><span>' + c.lab + '</span><em>' + c.fl + '</em></div>' +
-      '<div class="c2"><div>库存<b class="b1"></b></div><div>件数负载率<b class="b0">—</b></div>' +
-      '<div>上架<b class="b0 b-in">—</b></div><div>拣货<b class="b0 b-pick">—</b></div></div><div class="cf"></div>';
-    ovl.appendChild(c.el);
-    c.ln = document.createElement('div'); c.ln.className = 'cline'; ovl.appendChild(c.ln);
+    }, 50);
   });
-  CARDS.forEach(function (c) {
-    var q = gsum(c, 'qty'), bn = gsum(c, 'bins'), sk = gsum(c, 'sku'), sl = 0;
-    c.keys.forEach(function (k) { var z = ZMAP[k]; if (z) sl += z.slots; });
-    c.el.querySelector('.b1').textContent = num(q) + ' 件';
-    var vIn = latestIn[c.lab], vPk = latestPick[c.lab];
-    var elIn = c.el.querySelector('.b-in'), elPk = c.el.querySelector('.b-pick');
-    if (vIn != null) { elIn.textContent = num(vIn) + ' 件'; elIn.style.color = '#34d399'; }
-    if (vPk != null) { elPk.textContent = num(vPk) + ' 件'; elPk.style.color = '#38bdf8'; }
-    c.el.querySelector('.cf').textContent = '占用库位 ' + num(bn) + ' · SKU ' + num(sk) + ' · 货架位 ' + num(sl);
-  });
-}
-function anchorOf(c) {
-  var x = 0, z = 0, n = 0;
-  c.keys.forEach(function (k) { var z2 = ZMAP[k]; if (z2) { x += z2.xc; z += z2.zc; n++; } });
-  if (!n) return { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
-  return toScreen(x / n, BY(c.band) + LEVELS * LH + 3, z / n);
-}
-function placeCards() {
-  if (typeof stage === 'undefined' || typeof CARDS === 'undefined') return;
-  var W = stage.clientWidth, H = stage.clientHeight, placed = [];
-  if (!placeCards._animState) placeCards._animState = {};
-  var animMap = placeCards._animState;
-
-  function hasKeys(c, arr) {
-    return !!(c.keys && arr.every(function (k) { return c.keys.indexOf(k) >= 0; }));
-  }
-  function isA1Card(c) { return hasKeys(c, ['YE', 'YF']); }
-  function isYKYLCard(c) { return hasKeys(c, ['YK', 'YL']); }
-  function isYAYBCard(c) { return hasKeys(c, ['YA', 'YB']); }
-  function isYJYICard(c) { return hasKeys(c, ['YJ', 'YI']); }
-  function groupTagOf(c) {
-    if (isA1Card(c)) return 'YEYFYM';
-    if (isYKYLCard(c)) return 'YKYL';
-    if (isYAYBCard(c)) return 'YAYB';
-    if (isYJYICard(c)) return 'YJYI';
-    return (c.keys || []).join('');
-  }
-
-  [1, 2].forEach(function (band) {
-    var fk = (band === 2 ? 'f2' : 'f1');
-    var list = CARDS.filter(function (c) { return c.band === band && (curFloor === 'all' || curFloor === fk); })
-      .sort(function (a, b) { return anchorOf(a).x - anchorOf(b).x; });
-    var cw = 190, ch = 86;
-    list.forEach(function (c) {
-      var isA1 = isA1Card(c);
-      var isYKYL = isYKYLCard(c);
-      var isYAYB = isYAYBCard(c);
-      var isYJYI = isYJYICard(c);
-      var isCustom = isA1 || isYKYL || isYAYB || isYJYI;
-      var gTag = groupTagOf(c);
-      if (c.el) c.el.setAttribute('data-group', gTag);
-      if (c.ln) c.ln.setAttribute('data-group', gTag);
-
-      var a = anchorOf(c);
-      var targetX, targetY;
-
-      if (isA1) {
-        targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 0.13)));
-        targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.12)));
-      } else if (isYKYL) {
-        targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 0.13)));
-        targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.5)));
-        var g2 = 0;
-        while (g2++ < 24 && placed.some(function (p) {
-          return Math.abs(p.x - targetX) < cw + 8 && Math.abs(p.y - targetY) < ch + 8;
-        })) {
-          targetY += (ch + 10);
-          if (targetY + ch > H - 10) {
-            targetY = 12;
-            targetX = Math.min(W - cw - 12, targetX + (cw + 10));
-          }
-        }
-      } else if (isYAYB) {
-        targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 1.5)));
-        targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.12)));
-      } else if (isYJYI) {
-        targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 1.2)));
-        targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.69)));
-      } else {
-        targetX = Math.max(8, Math.min(W - cw - 12, Math.round(H * 0.95)));
-        targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.1)));
-        var g = 0;
-        while (g++ < 26 && placed.some(function (p) {
-          return Math.abs(p.x - targetX) < cw + 8 && Math.abs(p.y - targetY) < ch + 8;
-        })) {
-          targetX += cw + 10;
-          if (targetX + cw > W - 6) { targetX = 6; targetY += ch + 12; }
-        }
-      }
-
-      var curX = targetX, curY = targetY;
-      if (isCustom) {
-        var keyId = gTag + '_' + band;
-        var prev = animMap[keyId];
-        var wasVisible = c.el && c.el.style.display === 'block';
-        if (prev && wasVisible) {
-          var startX = (typeof prev.x === 'number') ? prev.x : targetX;
-          var startY = (typeof prev.y === 'number') ? prev.y : targetY;
-          var dist = Math.hypot(targetX - startX, targetY - startY);
-          if (dist > 1.5) {
-            curX = startX + (targetX - startX) * 0.28;
-            curY = startY + (targetY - startY) * 0.28;
-            if (Math.hypot(targetX - curX, targetY - curY) < 1.2) {
-              curX = targetX;
-              curY = targetY;
-            }
-            if (!placeCards._rafPending) {
-              placeCards._rafPending = true;
-              requestAnimationFrame(function () {
-                placeCards._rafPending = false;
-                placeCards();
-              });
-            }
-          }
-        }
-        animMap[keyId] = { x: curX, y: curY };
-      }
-
-      placed.push({ x: curX, y: curY });
-      c.el.style.left = curX.toFixed(1) + 'px';
-      c.el.style.top = curY.toFixed(1) + 'px';
-      c.el.style.display = 'block';
-
-      var ax = Math.max(3, Math.min(W - 4, a.x)), ay = Math.max(3, Math.min(H - 4, a.y));
-      var boxH = c.el.offsetHeight || ch;
-      var ports = [
-        { x: curX + cw / 2, y: curY },
-        { x: curX + cw / 2, y: curY + boxH },
-        { x: curX,          y: curY + boxH / 2 },
-        { x: curX + cw,     y: curY + boxH / 2 }
-      ];
-      var best = ports[0], bestD = Infinity;
-      for (var pi = 0; pi < ports.length; pi++) {
-        var d2 = Math.hypot(ax - ports[pi].x, ay - ports[pi].y);
-        if (d2 < bestD) { bestD = d2; best = ports[pi]; }
-      }
-      var originX = best.x, originY = best.y;
-      var dx = ax - originX, dy = ay - originY, len = Math.sqrt(dx * dx + dy * dy);
-      c.ln.dataset.x1 = originX.toFixed(1);
-      c.ln.dataset.y1 = originY.toFixed(1);
-      c.ln.style.display = 'block';
-      c.ln.style.left = originX.toFixed(1) + 'px';
-      c.ln.style.top = originY.toFixed(1) + 'px';
-      c.ln.style.width = len.toFixed(1) + 'px';
-      c.ln.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
-    });
-  });
-  CARDS.forEach(function (c) {
-    var on = (curFloor === 'all') || (curFloor === (c.band === 2 ? 'f2' : 'f1'));
-    if (!on) {
-      c.el.style.display = 'none';
-      c.ln.style.display = 'none';
-      var keyId = groupTagOf(c) + '_' + c.band;
-      delete animMap[keyId];
-    }
-  });
-}
-
-function toScreen2(x, y, z) {
-  var W = stage.clientWidth, H = stage.clientHeight, b = ALLBOX;
-  var sc = Math.min(W * 0.88 / Math.max(1, b[1] - b[0]), H * 0.80 / Math.max(1, b[5] - b[4]));
-  return { x: W / 2 + (x - CX) * sc, y: H / 2 + (z - CZ) * sc };
-}
-function toScreen(x, y, z) {
-  if (!HAS3) return toScreen2(x, y, z);
-  var W = stage.clientWidth, H = stage.clientHeight;
-  var p = new THREE.Vector3(x, y, z).project(camera);
-  return { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H };
-}
-function draw2D() {
-  var dpr = window.devicePixelRatio || 1, W = stage.clientWidth, H = stage.clientHeight;
-  if (!W || !H) return;
-  cvEl.width = W * dpr; cvEl.height = H * dpr; ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx2.fillStyle = '#0a1526'; ctx2.fillRect(0, 0, W, H);
-  ctx2.font = '12px Microsoft YaHei'; ctx2.textAlign = 'center';
-  [1, 2].forEach(function (band) {
-    if (curFloor !== 'all' && curFloor !== (band === 2 ? 'f2' : 'f1')) return;
-    floorList(band).forEach(function (z) {
-      var p = toScreen2(z.xc - z.width / 2, 0, z.zc - MAIN / 4);
-      var p2 = toScreen2(z.xc + z.width / 2, 0, z.zc + MAIN / 4);
-      var x0 = Math.min(p.x, p2.x), y0 = Math.min(p.y, p2.y), ww = Math.abs(p2.x - p.x), hh2 = Math.abs(p2.y - p.y);
-      ctx2.fillStyle = 'rgba(61,139,255,.10)'; ctx2.fillRect(x0, y0, ww, hh2);
-      ctx2.strokeStyle = '#3d8bff'; ctx2.lineWidth = 1; ctx2.strokeRect(x0 + .5, y0 + .5, ww - 1, hh2 - 1);
-      ctx2.fillStyle = '#cfe2f7'; ctx2.fillText(z.k + ' ' + z.name + '  ' + num(z.qty) + ' 件', x0 + ww / 2, y0 + hh2 / 2);
-    });
-  });
-}
-
-function OrbitCam(cam, dom){
-  this.object=cam; this.dom=dom;
-  this.target=new THREE.Vector3();
-  this.enableRotate=true; this.enableZoom=true; this.enablePan=true;
-  this.autoRotate=false; this.autoRotateSpeed=1.1;
-  this.rotateSpeed=1.0; this.zoomSpeed=1.1;
-  this.minZoom=0.35; this.maxZoom=9;
-  this.minPolar=0.08; this.maxPolar=1.53;
-  this._theta=0.85; this._phi=0.92; this._radius=1400; this._state=0; this._px=0; this._py=0;
-  var self=this;
-  if(this.dom){
-    try{ this.dom.style.touchAction='none'; this.dom.style.cursor='grab'; }catch(e){}
-    this.dom.addEventListener('contextmenu',function(e){e.preventDefault();});
-    this.dom.addEventListener('pointerdown',function(e){
-      try{ self.dom.setPointerCapture(e.pointerId); }catch(_){}
-      try{ self.dom.style.cursor='grabbing'; }catch(_){}
-      self._px=e.clientX; self._py=e.clientY;
-      if(e.button===2){ self._state=self.enablePan?2:0; }
-      else if(e.button===1){ self._state=self.enableZoom?3:0; }
-      else if(e.button===0){ self._state=(e.ctrlKey||e.shiftKey||e.altKey)?(self.enablePan?2:0):(self.enableRotate?1:0); }
-    });
-    this.dom.addEventListener('pointermove',function(e){
-      if(!self._state) return;
-      var dx=e.clientX-self._px, dy=e.clientY-self._py; self._px=e.clientX; self._py=e.clientY;
-      var w=self.dom.clientWidth||1, h=self.dom.clientHeight||1;
-      if(self._state===1){
-        self._theta -= 2*Math.PI*dx/w*self.rotateSpeed;
-        self._phi   -= 2*Math.PI*dy/h*self.rotateSpeed;
-        if(self._phi<self.minPolar) self._phi=self.minPolar;
-        if(self._phi>self.maxPolar) self._phi=self.maxPolar;
-      } else if(self._state===2){ self._pan(dx,dy); }
-      else if(self._state===3){ self._zoom(dy<0?1.1:0.9); }
-      self.update();
-    });
-    function endPtr(e){ self._state=0; try{ self.dom.style.cursor='grab'; }catch(_){} }
-    this.dom.addEventListener('pointerup',endPtr);
-    this.dom.addEventListener('pointercancel',endPtr);
-    this.dom.addEventListener('pointerleave',endPtr);
-    this.dom.addEventListener('wheel',function(e){
-      if(!self.enableZoom) return; e.preventDefault();
-      self._zoom(e.deltaY<0?1.08:0.925); self.update();
-    },{passive:false});
-  }
-}
-OrbitCam.prototype._zoom=function(f){
-  var cam=this.object;
-  cam.zoom=Math.max(this.minZoom, Math.min(this.maxZoom, cam.zoom*f));
-  cam.updateProjectionMatrix();
-};
-OrbitCam.prototype._pan=function(dx,dy){
-  var cam=this.object, dom=this.dom;
-  var cw=dom.clientWidth||1, ch=dom.clientHeight||1;
-  var wx=(cam.right-cam.left)/(cam.zoom*cw);
-  var wy=(cam.top-cam.bottom)/(cam.zoom*ch);
-  var m=cam.matrixWorld.elements;
-  var rx=m[0],ry=m[1],rz=m[2], ux=m[4],uy=m[5],uz=m[6];
-  var mx=-dx*wx, my=dy*wy;
-  this.target.x+=rx*mx+ux*my; this.target.y+=ry*mx+uy*my; this.target.z+=rz*mx+uz*my;
-};
-OrbitCam.prototype.setView=function(pos,tgt){
-  if(tgt) this.target.set(tgt.x,tgt.y,tgt.z);
-  var ox=pos.x-this.target.x, oy=pos.y-this.target.y, oz=pos.z-this.target.z;
-  var r=Math.sqrt(ox*ox+oy*oy+oz*oz); if(r<1e-3) r=1400;
-  this._radius=r;
-  this._phi=Math.acos(Math.max(-1,Math.min(1,oy/r)));
-  this._theta=Math.atan2(ox,oz);
-  if(this._phi<this.minPolar) this._phi=this.minPolar;
-  if(this._phi>this.maxPolar) this._phi=this.maxPolar;
-  this.update();
-};
-OrbitCam.prototype.update=function(){
-  var cam=this.object;
-  if(this.autoRotate) this._theta -= 0.0020*this.autoRotateSpeed;
-  var sp=Math.sin(this._phi), st=sp*Math.sin(this._theta), ct=Math.cos(this._phi), sc=sp*Math.cos(this._theta);
-  cam.position.set(this.target.x+this._radius*st, this.target.y+this._radius*ct, this.target.z+this._radius*sc);
-  cam.up.set(0,1,0);
-  cam.lookAt(this.target);
-  cam.updateMatrixWorld(true);
-  return true;
-};
-
-var renderer, scene, camera, controls, pickBoxes = [], gFloor = { 1: null, 2: null };
-var FRUS = 210, aspect = 1.6, curBox = ALLBOX, ray = null, mPos = null, dummy = null;
-var binGeo, postGeo, beamGeo, frameMat, railMat, binMat, binCount = 0, rackCount = 0;
-
-function makeLabel(text, px, sw2, color) {
-  var c = document.createElement('canvas'); c.width = 1024; c.height = 160;
-  var x = c.getContext('2d');
-  x.clearRect(0, 0, 1024, 160);
-  x.font = 'bold ' + (px * 2) + 'px "Microsoft YaHei","WenQuanYi Zen Hei",sans-serif';
-  x.fillStyle = color; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.shadowColor = 'rgba(0,0,0,.9)'; x.shadowBlur = 18; x.fillText(text, 512, 80);
-  var t = new THREE.CanvasTexture(c);
-  var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
-  s.scale.set(sw2, sw2 * 160 / 1024, 1);
-  return s;
-}
-function dashLine(x0, z0, x1, z1, y, color, g) {
-  var geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z0, x1, y, z1], 3));
-  var ln = new THREE.Line(geo, new THREE.LineDashedMaterial({ color: color, dashSize: 3.4, gapSize: 2.4, transparent: true, opacity: .85 }));
-  ln.computeLineDistances(); g.add(ln); return ln;
-}
-function dashRect(w, d, cx, cz, y, color, g) {
-  var x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2, v = [];
-  [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]].forEach(function (s) { v.push(s[0], y, s[1], s[2], y, s[3]); });
-  var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-  var ln = new THREE.LineSegments(geo, new THREE.LineDashedMaterial({ color: color, dashSize: 3.6, gapSize: 2.4, transparent: true, opacity: .9 }));
-  ln.computeLineDistances(); g.add(ln); return ln;
-}
-function slab(band, g) {
-  var y = BY(band);
-  var org = (band === 2) ? ORG2 : ORG1, sp = (band === 2) ? B2.span : B1.span, dep = (band === 2) ? DEPTH2 : DEPTH1;
-  var w = sp + 62, d = dep + MAIN + 44, ccx = org + sp / 2;
-  var s = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: CC.slab, roughness: .95, metalness: 0 }));
-  s.rotation.x = -Math.PI / 2; s.position.set(ccx, y - 0.7, 0); g.add(s);
-  var gr = new THREE.GridHelper(Math.max(w, d), Math.max(8, Math.round(Math.max(w, d) / 3)), CC.grid, 0x16283d);
-  gr.position.set(ccx, y - 0.62, 0); g.add(gr);
-  var lb = makeLabel((band === 2 ? '2F' : '1F'), 34, 9, '#7f93ad');
-  lb.position.set(ccx + w / 2 - 10, y + 2, d / 2 - 8); g.add(lb);
-  dashLine(org - 6, 0, org + sp + 6, 0, y - 0.3, 0x9fd2ff, g);
-}
-function buildRack(z, g) {
-  var zg = new THREE.Group();
-  zg.position.set(z.xc, BY(z.band), z.zc); g.add(zg);
-  var road = new THREE.Mesh(new THREE.PlaneGeometry(z.width + 12, z.depth + 9),
-    new THREE.MeshBasicMaterial({ color: CC.road, transparent: true, opacity: .92 }));
-  road.rotation.x = -Math.PI / 2; road.position.set(0, -0.45, 0); zg.add(road);
-  var fill = fillOf(z), col = new THREE.Color(colOf(z));
-  var zero = new THREE.Matrix4().makeScale(0, 0, 0);
-  z.blocks.forEach(function (b, bi) {
-    var bg = new THREE.Group();
-    bg.position.set(0, 0, b.z0 - z.depth / 2 + b.d / 2); zg.add(bg);
-    var pad = new THREE.Mesh(new THREE.PlaneGeometry(b.w + 1.8, b.d + 1.8), new THREE.MeshBasicMaterial({ color: CC.pad }));
-    pad.rotation.x = -Math.PI / 2; pad.position.set(0, -0.38, 0); bg.add(pad);
-    var cnt = b.a * b.g * b.l, rackH = b.l * LH;
-    var im = new THREE.InstancedMesh(binGeo, binMat, cnt);
-    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.userData.zk = z.k;
-    var postIM = new THREE.InstancedMesh(postGeo, frameMat, b.a * (b.g + 1));
-    var beamIM = new THREE.InstancedMesh(beamGeo, railMat, b.a * b.l);
-    var pi = 0, bii = 0, si = 0;
-    for (var ci = 0; ci < b.a; ci++) {
-      var px = ci * CH + CH / 2;
-      for (var g2 = 0; g2 <= b.g; g2++) {
-        dummy.position.set(px, rackH / 2, g2 * GRP - b.d / 2); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix(); postIM.setMatrixAt(pi++, dummy.matrix);
-      }
-      for (var L = 1; L <= b.l; L++) {
-        dummy.position.set(px, (L - 1) * LH + 0.03, 0); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, b.g * GRP);
-        dummy.updateMatrix(); beamIM.setMatrixAt(bii++, dummy.matrix);
-      }
-      for (var g3 = 0; g3 < b.g; g3++) {
-        for (var L2 = 1; L2 <= b.l; L2++) {
-          dummy.position.set(px, (L2 - 1) * LH + BH / 2 + 0.06, g3 * GRP + GRP / 2 - b.d / 2);
-          dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-          im.setMatrixAt(si, (hash(z.k + '|' + bi + '|' + ci + '|' + g3 + '|' + L2) < fill) ? dummy.matrix : zero);
-          im.setColorAt(si, col); si++;
-        }
-      }
-    }
-    im.count = cnt; postIM.count = b.a * (b.g + 1); beamIM.count = b.a * b.l;
-    bg.add(im); bg.add(postIM); bg.add(beamIM);
-    binCount += cnt; rackCount += b.a;
-  });
-  var shell = new THREE.Mesh(new THREE.BoxGeometry(z.width + 1.4, z.hgt + 0.6, z.depth + 1.4),
-    new THREE.MeshBasicMaterial({ color: 0x3b74ab, transparent: true, opacity: 0.05, depthWrite: false }));
-  shell.position.set(0, z.hgt / 2, 0); zg.add(shell);
-  var edge = new THREE.LineSegments(new THREE.EdgesGeometry(shell.geometry),
-    new THREE.LineBasicMaterial({ color: 0x5fa8e0, transparent: true, opacity: .5 }));
-  edge.position.copy(shell.position); zg.add(edge);
-  var pk = new THREE.Mesh(new THREE.BoxGeometry(z.width + 3, z.hgt + 4, z.depth + 3),
-    new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-  pk.position.set(0, z.hgt / 2, 0); pk.userData.zk = z.k; zg.add(pk); pickBoxes.push(pk);
-  var y0 = BY(z.band);
-  z.capBox = [z.xc - z.width / 2 - 8, z.xc + z.width / 2 + 8, y0, y0 + z.hgt + 6, z.zc - z.depth / 2 - 12, z.zc + z.depth / 2 + 12];
-  var lb = makeLabel(z.k + '  ' + z.name, 24, 7.2, '#eaf4ff');
-  lb.position.set(0, z.hgt + 3.4, 0); zg.add(lb);
-}
-function init3() {
-  renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  app3.appendChild(renderer.domElement);
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x0a1526);
-  camera = new THREE.OrthographicCamera(-FRUS * aspect / 2, FRUS * aspect / 2, FRUS / 2, -FRUS / 2, 0.1, 5000);
-  controls = new OrbitCam(camera, renderer.domElement);
-  controls.autoRotateSpeed = 1.1; controls.rotateSpeed = 1.0; controls.zoomSpeed = 1.1;
-  controls.minZoom = 0.35; controls.maxZoom = 9;
-  controls.target.set(CX, 6, CZ);
-  var dl = new THREE.DirectionalLight(0xffffff, .85); dl.position.set(170, 280, 130); scene.add(dl);
-  var dl2 = new THREE.DirectionalLight(0x74b6ff, .38); dl2.position.set(-180, 120, -95); scene.add(dl2);
-  scene.add(new THREE.AmbientLight(0xbcd6f0, .55));
-  binGeo = new THREE.BoxGeometry(BW, BH, BD);
-  postGeo = new THREE.BoxGeometry(0.11, LEVELS * LH, 0.11);
-  beamGeo = new THREE.BoxGeometry(0.09, 0.10, 1);
-  frameMat = new THREE.MeshStandardMaterial({ color: CC.frame, metalness: .75, roughness: .35 });
-  railMat = new THREE.MeshStandardMaterial({ color: CC.rail, metalness: .65, roughness: .45 });
-  binMat = new THREE.MeshStandardMaterial({ roughness: .62, metalness: .16 });
-  dummy = new THREE.Object3D();
-  [1, 2].forEach(function (b) {
-    var g = new THREE.Group(); gFloor[b] = g; scene.add(g); slab(b, g);
-    floorList(b).forEach(function (z) { buildRack(z, g); });
-  });
-  var chk = COL1[1];
-  var cm = new THREE.Mesh(new THREE.PlaneGeometry(chk.w - 2, DEPTH1 * 0.72),
-    new THREE.MeshBasicMaterial({ color: 0xb07de0, transparent: true, opacity: .18 }));
-  cm.rotation.x = -Math.PI / 2; cm.position.set(chk.cx, FH + 0.02, 0); gFloor[1].add(cm);
-  var cl = makeLabel('复核区', 20, 6.2, '#e2c4ff'); cl.position.set(chk.cx, FH + 1.4, DEPTH1 * 0.34); gFloor[1].add(cl);
-  COL1.forEach(function (c) {
-    if (!c.dash) return;
-    dashRect(c.w, DEPTH1 + MAIN, c.cx, 0, FH - 0.3, c.dash, gFloor[1]);
-    var t = makeLabel(c.tag, 22, 7, '#' + ('000000' + c.dash.toString(16)).slice(-6));
-    t.position.set(c.cx, FH + 1.8, DEPTH1 * 0.34); gFloor[1].add(t);
-  });
-  COL2.forEach(function (c) {
-    if (!c.dash) return;
-    dashRect(c.w, DEPTH2 + MAIN, c.cx, 0, -0.3, c.dash, gFloor[2]);
-    var t = makeLabel(c.tag, 22, 7, '#' + ('000000' + c.dash.toString(16)).slice(-6));
-    t.position.set(c.cx, 1.8, 0); gFloor[2].add(t);
-  });
-  [ORG1 + B1.span * 0.36, ORG1 + B1.span * 0.68].forEach(function (x) {
-    var p = new THREE.Mesh(new THREE.BoxGeometry(1.1, FH, 1.1),
-      new THREE.MeshStandardMaterial({ color: 0xb07de0, emissive: 0x6a2ea6, metalness: .4, roughness: .5 }));
-    p.position.set(x, FH / 2, 0); scene.add(p);
-  });
-  ray = new THREE.Raycaster(); mPos = new THREE.Vector2();
-}
-function fitZoom(b, pad) {
-  if (!b) return;
-  camera.updateMatrixWorld(); controls.update();
-  var inv = new THREE.Matrix4().copy(camera.matrixWorldInverse), p = new THREE.Vector3();
-  var px0 = 1e9, px1 = -1e9, py0 = 1e9, py1 = -1e9;
-  for (var i = 0; i < 8; i++) {
-    p.set((i & 1) ? b[1] : b[0], (i & 2) ? b[3] : b[2], (i & 4) ? b[5] : b[4]).applyMatrix4(inv);
-    if (p.x < px0) px0 = p.x; if (p.x > px1) px1 = p.x;
-    if (p.y < py0) py0 = p.y; if (p.y > py1) py1 = p.y;
-  }
-  var sx = (px1 - px0) * (pad || 1.14), sy = (py1 - py0) * (pad || 1.14);
-  camera.zoom = Math.max(0.02, Math.min(24, Math.min(FRUS * aspect / Math.max(1, sx), FRUS / Math.max(1, sy))));
-  camera.updateProjectionMatrix();
-}
-function curTargetBox() {
-  if (focusK && ZMAP[focusK] && ZMAP[focusK].capBox) return ZMAP[focusK].capBox;
-  return bandBox(curFloor === 'all' ? 0 : (curFloor === 'f2' ? 2 : 1));
-}
-function setCam() {
-  var b = curTargetBox();
-  var cx = (b[0] + b[1]) / 2, cy = (b[2] + b[3]) / 2, cz = (b[4] + b[5]) / 2;
-  var pos = (view === 'plan') ? {x: cx + 0.01, y: cy + 620, z: cz + 0.01} : {x: cx + 210, y: cy + 190, z: cz + 255};
-  controls.setView(pos, {x: cx, y: cy, z: cz});
-  curBox = b; fitZoom(b, 1.14);
-}
-function renderAll() {
-  if (HAS3) {
-    gFloor[1].visible = (curFloor === 'all' || curFloor === 'f1');
-    gFloor[2].visible = (curFloor === 'all' || curFloor === 'f2');
-    controls.update(); renderer.render(scene, camera);
-  } else draw2D();
-  placeCards();
-}
-function fit() { if (HAS3) setCam(); renderAll(); }
-function resize() {
-  var W = stage.clientWidth, H = stage.clientHeight;
-  if (!W || !H) return;
-  aspect = W / Math.max(1, H);
-  if (HAS3) {
-    renderer.setSize(W, H);
-    camera.left = -FRUS * aspect / 2; camera.right = FRUS * aspect / 2;
-    camera.top = FRUS / 2; camera.bottom = -FRUS / 2;
-    camera.updateProjectionMatrix(); fitZoom(curBox, 1.14);
-  }
-  renderAll();
-}
-function tools() {
-  var el = document.getElementById('tools');
-  var list = (curFloor === 'all') ? ZONES : ZONES.filter(function (z) { return z.floor === curFloor; });
-  el.innerHTML = '<button data-k="ALL"' + (focusK ? '' : ' class="on"') + '>全景</button>' +
-    list.map(function (z) { return '<button data-k="' + z.k + '"' + (focusK === z.k ? ' class="on"' : '') + '>' + z.k + '·' + z.name + '</button>'; }).join('');
-  el.querySelectorAll('button').forEach(function (b) {
-    b.onclick = function () {
-      el.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on');
-      var k = b.dataset.k;
-      if (k === 'ALL') { focusK = null; document.getElementById('detail').textContent = ''; }
-      else {
-        var z = ZMAP[k]; focusK = k;
-        document.getElementById('detail').innerHTML = '<b>' + z.k + ' ' + z.name + '</b> · 在库 <b>' + num(z.qty) + '</b> 件 · 可用 ' + num(z.avail) +
-          ' · 锁定 ' + num(z.lock) + ' · SKU <b>' + num(z.sku) + '</b> · 占用库位 ' + num(z.bins) + ' · 通道 ' + z.aisles + ' · 主力品类 ' + z.topCat;
-      }
-      fit();
-    };
-  });
-}
-function bind() {
-  var el = HAS3 ? renderer.domElement : cvEl;
-  el.addEventListener('pointermove', function (e) {
-    if (!HAS3) { tip.style.display = 'none'; return; }
-    var r = stage.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
-    mPos.x = (px / Math.max(1, r.width)) * 2 - 1; mPos.y = -(py / Math.max(1, r.height)) * 2 + 1;
-    ray.setFromCamera(mPos, camera);
-    var hit = ray.intersectObjects(pickBoxes, false)[0];
-    if (hit) {
-      var z = ZMAP[hit.object.userData.zk];
-      tip.style.display = 'block'; tip.style.left = (px + 12) + 'px'; tip.style.top = (py + 12) + 'px';
-      tip.innerHTML = '<b>' + z.k + ' ' + z.name + '</b><br>在库 ' + num(z.qty) + ' 件 · 可用 ' + num(z.avail) + ' · 锁定 ' + num(z.lock) + ' · SKU ' + num(z.sku) + ' · 库位 ' + num(z.bins);
-    } else tip.style.display = 'none';
-  });
-  el.addEventListener('pointerleave', function () { tip.style.display = 'none'; });
-  window.addEventListener('resize', resize);
-  if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
-  (function tick() { if (HAS3) { controls.autoRotate = rot; controls.update(); } requestAnimationFrame(tick); })();
-}
-function setFloor(f) { curFloor = f; tools(); fit(); }
-function sw(el) { ['fAll', 'f1', 'f2'].forEach(function (id) { document.getElementById(id).classList.remove('on'); }); el.classList.add('on'); }
-document.getElementById('fAll').onclick = function () { sw(this); setFloor('all'); };
-document.getElementById('f1').onclick = function () { sw(this); setFloor('f1'); };
-document.getElementById('f2').onclick = function () { sw(this); setFloor('f2'); };
-document.getElementById('btn3D').onclick = function () { this.classList.add('on'); document.getElementById('btnPlan').classList.remove('on'); view = '3d'; fit(); };
-document.getElementById('btnPlan').onclick = function () { this.classList.add('on'); document.getElementById('btn3D').classList.remove('on'); view = 'plan'; fit(); };
-document.getElementById('rot').onclick = function () { rot = !rot; this.classList.toggle('on', rot); };
-document.getElementById('gotoDetail').onclick = function () { document.getElementById('tbl').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
-document.getElementById('full').onclick = function () { if (document.fullscreenElement) document.exitFullscreen(); else document.getElementById('wrap').requestFullscreen(); setTimeout(resize, 300); };
-document.getElementById('theme').onclick = function () { document.body.classList.toggle('light'); this.textContent = document.body.classList.contains('light') ? '深色' : '浅色'; };
-
-function boot3d() {
-  mkCards();
-  if (HAS3) { try { init3(); } catch (e) { HAS3 = false; if (window.console) console.warn('3D init fallback', e); } }
-  if (!HAS3) { app3.style.display = 'none'; boot3.style.display = 'block'; }
-  tools(); bind(); fit(); resize();
-}
-
-function buildDays(){
- if(D.days&&D.days.length)return D.days.map(function(d){return {date:d.date,groups:d.groups||{}};});
- var g={};GROUPS.forEach(function(G){g[G.n]={in:null,pick:null,stock:gsum(G,'qty')};});
- return [{date:D.dataDate,groups:g}];}
-var DAYS=buildDays();
-function iso(d){return d.slice(0,7);}
-function weekKey(d){var t=new Date(d+'T00:00:00');var wd=(t.getDay()+6)%7;t.setDate(t.getDate()-wd);
- return t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2);}
-function agg(mode){var mp={};
- DAYS.forEach(function(d){var key=mode==='day'?d.date:(mode==='week'?weekKey(d.date):iso(d.date));
-  if(!mp[key])mp[key]={date:key,groups:{}};var t=mp[key];
-  Object.keys(d.groups).forEach(function(gn){var v=d.groups[gn],o=t.groups[gn]||(t.groups[gn]={in:null,pick:null,stock:null});
-   if(v['in']!=null)o['in']=(o['in']==null?0:o['in'])+v['in'];
-   if(v.pick!=null)o.pick=(o.pick==null?0:o.pick)+v.pick;
-   if(v.stock!=null)o.stock=v.stock;});});
- return Object.keys(mp).sort().map(function(k){return mp[k];});}
-var mode='day',selMonth='',tab='flow';
-function curDays(){var a=agg(mode);if(selMonth)a=a.filter(function(d){return iso(d.date)===selMonth;});return a;}
-function pct(v,t){return (v==null||!t)?'—':(v/t*100).toFixed(1)+'%';}
-function cell(v,t,cls){return '<td class="'+cls+'"><b>'+(v==null?'—':num(v))+'</b><span class="pc">'+pct(v,t)+'</span></td>';}
-function renderFlow(){
- var ds=curDays();
- var html='<table class="flow"><tr class="h1"><th class="grp" rowspan="2"></th>';
- ds.forEach(function(d){html+='<th colspan="3">'+d.date.slice(5)+'</th>';});
- html+='</tr><tr class="h2">';ds.forEach(function(){html+='<th>上架</th><th>库存</th><th>拣货</th>';});html+='</tr>';
- var colTotals=ds.map(function(d){
-  var si=null,sp=null,ss=0;
-  GROUPS.forEach(function(G){var v=d.groups[G.n]||{};
-   if(v['in']!=null)si=(si==null?0:si)+v['in'];
-   if(v.pick!=null)sp=(sp==null?0:sp)+v.pick;
-   ss+=v.stock||0;});
-  return {si:si,sp:sp,ss:ss};
- });
- GROUPS.forEach(function(G){html+='<tr><td class="grp">'+G.n+'</td>';
-  ds.forEach(function(d,idx){var v=d.groups[G.n]||{},ct=colTotals[idx];
-   html+=cell(v['in'],ct.si,'in')+cell(v.stock,ct.ss,'stk')+cell(v.pick,ct.sp,'pk');});
-  html+='</tr>';});
- html+='<tr class="sum"><td class="grp">合计</td>';
- ds.forEach(function(d,idx){var ct=colTotals[idx];
-  html+=cell(ct.si,ct.si,'in')+cell(ct.ss,ct.ss,'stk')+cell(ct.sp,ct.sp,'pk');});
- html+='</tr></table>';
- document.getElementById('flowBox').innerHTML=html;
- var noFlow=DAYS.every(function(d){return Object.keys(d.groups).every(function(k){return d.groups[k]['in']==null&&d.groups[k].pick==null;});});
- document.getElementById('flowNote').innerHTML=
-  '口径：<b>库存</b>=当日该分区各库区在库件数之和（来源：每日库存日报 '+D.dataDate+'，'+D.sourceFiles.length+' 个文件聚合），百分号为占当列全仓在库比例；'+
-  '<b>上架 / 拣货</b>来自业务流水（流水文件夹）：上架=Transaction Type 为 PUT_AWAY 的 Quantity 求和（百分号为占当列全仓上架总量比例），拣货=Transaction Type 为 PICKING 的 Quantity 求和（百分号为占当列全仓拣货总量比例）；'+(noFlow?'当前未取到流水数据，故显示“—”（不填 0，避免与真实零出入混淆）。':'已按流水逐日汇总，可按日/周/月查看。')+'<br>'+
-  '日期列随数据源 <b>days</b> 的天数自动扩展；按周=自然周（周一为始），按月=自然月；区间内“库存”取最后一日值，“上架/拣货”取区间求和。';
-}
-function renderAllZ(){
- var f1=ZONES.filter(function(z){return z.floor==='f1';}),f2=ZONES.filter(function(z){return z.floor==='f2';});
- function sm(a,f){var s=0;a.forEach(function(z){s+=z[f]||0;});return s;}
- function row(n,a){return '<tr><td><b>'+n+'</b></td><td class="n">'+num(sm(a,'sku'))+'</td><td class="n">'+num(sm(a,'bins'))+'</td><td class="n">'+num(sm(a,'qty'))+'</td><td class="n">'+num(sm(a,'avail'))+'</td><td class="n">'+num(sm(a,'lock'))+'</td><td class="n">'+pct(sm(a,'qty'),T.qty)+'</td></tr>';}
- var html='<table><tr><th>范围</th><th class="n">SKU数</th><th class="n">占用库位</th><th class="n">在库件数</th><th class="n">可用量</th><th class="n">锁定量</th><th class="n">占全仓</th></tr>';
- html+=row('一楼 1F',f1)+row('二楼 2F',f2)+row('整仓合计',ZONES)+'</table>';
- html+='<table><tr><th>库区</th><th>楼层</th><th class="n">SKU数</th><th class="n">占用库位</th><th class="n">在库件数</th><th class="n">可用量</th><th class="n">锁定量</th><th class="n">占本层</th></tr>';
-  html+=ZONES.map(function(z){var a=z.floor==='f1'?f1:f2;
-  return '<tr><td><b>'+z.k+'</b> '+z.name+'</td><td>'+(z.floor==='f1'?'1F':'2F')+'</td><td class="n">'+num(z.sku)+'</td><td class="n">'+num(z.bins)+'</td><td class="n">'+num(z.qty)+'</td><td class="n">'+num(z.avail)+'</td><td class="n">'+num(z.lock)+'</td><td class="n">'+pct(z.qty,sm(a,'qty'))+'</td></tr>';}).join('')+'</table>';
- document.getElementById('flowBox').innerHTML=html;
- document.getElementById('flowNote').innerHTML='整仓业务总表：数值全部来自 '+D.dataDate+' 库存日报（'+num(T.sku)+' 个 SKU（全局去重） / '+num(T.bins)+' 个占用库位聚合）；占本层 = 该库区在库件数 ÷ 所在楼层在库件数。';
-}
-function renderStep(){
- var rows=[
-  ['入库上架','当日上架件数',null,'需接入业务流水'],
-  ['在库存储','在库件数',T.qty,'占用 '+num(T.bins)+' 个库位'],
-  ['在库存储','可用量',T.avail,'占在库 '+pct(T.avail,T.qty)],
-  ['在库存储','锁定量',T.lock,'占在库 '+pct(T.lock,T.qty)],
-  ['拣货出库','当日拣货件数',null,'需接入业务流水'],
-  ['库存结构','SKU总数',T.sku,'覆盖 '+T.zones+' 个库区'],
-  ['库存结构','品类数',CATS.length,'明细见下表']];
- var html='<table><tr><th>环节</th><th>指标</th><th class="n">数值</th><th>占比 / 说明</th></tr>';
- html+=rows.map(function(r){return '<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td class="n">'+(r[2]==null?'—':num(r[2]))+'</td><td>'+r[3]+'</td></tr>';}).join('')+'</table>';
- html+='<table><tr><th>品类</th><th class="n">SKU数</th><th class="n">在库件数</th><th class="n">占全仓</th></tr>';
- html+=CATS.map(function(c){return '<tr><td>'+c.name+'</td><td class="n">'+num(c.sku)+'</td><td class="n">'+num(c.qty)+'</td><td class="n">'+pct(c.qty,T.qty)+'</td></tr>';}).join('')+'</table>';
- document.getElementById('flowBox').innerHTML=html;
- document.getElementById('flowNote').innerHTML='环节指标明细：入库 → 在库 → 出库三环节；在库环节由库存日报提供真实数值，上架/拣货两项待流水数据接入后自动显示。';
-}
-function renderPanel(){if(tab==='flow')renderFlow();else if(tab==='allz')renderAllZ();else renderStep();}
-function fillMon(){var s=document.getElementById('mon'),ms=[];
- DAYS.forEach(function(d){var m=iso(d.date);if(ms.indexOf(m)<0)ms.push(m);});ms.sort();
- s.innerHTML='<option value="">全部月份</option>'+ms.map(function(m){return '<option value="'+m+'"'+(m===selMonth?' selected':'')+'>'+m+'</option>';}).join('');}
-document.querySelectorAll('.tab').forEach(function(b){b.onclick=function(){
- document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('on');});b.classList.add('on');
- tab=b.dataset.t;renderPanel();};});
-document.querySelectorAll('.btn.md').forEach(function(b){b.onclick=function(){
- document.querySelectorAll('.btn.md').forEach(function(x){x.classList.remove('on');});b.classList.add('on');
- mode=b.dataset.m;selMonth='';fillMon();renderPanel();};});
-document.getElementById('mon').onchange=function(){selMonth=this.value;renderPanel();};
-document.getElementById('mFirst').onclick=function(){var a=agg(mode);if(a.length){selMonth=iso(a[0].date);fillMon();renderPanel();}};
-document.getElementById('mLast').onclick=function(){var a=agg(mode);if(a.length){selMonth=iso(a[a.length-1].date);fillMon();renderPanel();}};
-fillMon();renderPanel();
-
-boot3d();
 })();
 </script>
 </body>
