@@ -19,6 +19,13 @@ body.light header{background:#fff}
 .btn.on{border-color:var(--acc);color:#fff;background:rgba(61,139,255,.25)}
 .wrap{max-width:1680px;margin:0 auto;padding:12px 14px}
 .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:12px}
+.static-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:8px 0}
+.static-kpis .kpi{padding:8px 10px;background:rgba(15,24,42,.55);border:1px solid var(--line);border-radius:8px}
+body.light .static-kpis .kpi{background:rgba(241,245,252,.85)}
+.static-kpis .kpi h4{font-size:11px;color:var(--sub);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.static-kpis .kpi .v{font-size:17px;font-weight:700;margin-top:2px}
+@media (max-width:1100px){.static-kpis{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:640px){.static-kpis{grid-template-columns:repeat(2,1fr)}}
 .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .kpi h4{font-size:11px;color:var(--sub);font-weight:400}
 .kpi .v{font-size:20px;font-weight:700;margin-top:2px}
@@ -74,13 +81,13 @@ body.light table.flow tr.sum td.grp{background:#eef2f7}
 #cv{position:absolute;inset:0;pointer-events:none}
 #ovl{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden}
 .card3{position:absolute;pointer-events:none;background:rgba(8,19,36,.94);border:1px solid var(--acc);
- border-radius:7px;padding:7px 9px 6px;min-width:186px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+ border-radius:7px;padding:7px 9px 6px;min-width:214px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
 .card3 .chd{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;font-weight:700;color:#fff;margin-bottom:5px}
 .card3 .chd em{font-style:normal;font-size:10px;color:#7d90aa}
 .card3 .c2{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;font-size:9.5px;color:#9fb6d8}
 .card3 .c2 b{display:block;font-size:11px;font-weight:700}
 .card3 .b1{color:#f0b429}.card3 .b0{color:#eaf3ff}
-.card3 .cf{font-size:9px;color:#6f88a8;margin-top:5px;border-top:1px solid rgba(255,255,255,.10);padding-top:4px}
+.card3 .cf{font-size:9px;color:#6f88a8;margin-top:5px;border-top:1px solid rgba(255,255,255,.10);padding-top:4px;line-height:1.45;white-space:nowrap}
 .cline{position:absolute;height:1px;background:linear-gradient(90deg,rgba(61,139,255,.08),rgba(143,208,255,.85));transform-origin:0 0;z-index:1}
 #boot3{position:absolute;left:50%;top:12px;transform:translateX(-50%);display:none;background:rgba(120,80,10,.88);
  border:1px solid #f0b429;color:#ffe9b8;font-size:11px;padding:5px 12px;border-radius:6px;z-index:6;white-space:nowrap}
@@ -132,9 +139,11 @@ body.light #impModal .im-sub{color:#5c6f84}
     <select class="imp-opt" id="impDays" title="限制仅解析最近 N 天以提速（历史多月数据可切换为全部日期）"><option value="30" selected>近30天</option><option value="60">近60天</option><option value="90">近90天</option><option value="0">全部日期</option></select>
     <button class="btn imp" id="btnImpDir" title="流式增量导入整个文件夹（自动跳过未变更历史文件，不卡顿）">导入文件夹</button>
     <button class="btn imp" id="btnImpFiles" title="选择一个或多个库存/流水 .xlsx 文件">导入Excel</button>
+    <button class="btn imp" id="btnImpStaticAnbo" title="独立导入静态安博库存 .xlsx 文件（读取 sheet1 负载与货架数据）">导入静态安博库存</button>
     <button class="btn warn" id="btnClearCache" title="清除浏览器本地缓存并恢复内置快照">清空缓存</button>
     <input type="file" id="inpDir" webkitdirectory directory multiple style="display:none">
     <input type="file" id="inpFiles" accept=".xlsx" multiple style="display:none">
+    <input type="file" id="inpStaticAnbo" accept=".xlsx" style="display:none">
   </div>
 </header>
 <div id="dropMask">松开鼠标立即导入并解析 Excel 文件<span>自动识别库存表与流水表，并持久化保存至当前浏览器</span></div>
@@ -155,6 +164,7 @@ body.light #impModal .im-sub{color:#5c6f84}
     <div class="panel">
       <div class="hd" style="display:grid;grid-template-columns:auto 1fr auto;align-items:center"><button class="btn" id="gotoDetail">库区详情</button><h3 style="text-align:center">仓库各区简图<em id="hdSub" style="margin-left:10px;font-weight:400"></em></h3><span style="width:68px;visibility:hidden"></span></div>
       <div class="tools" id="tools"></div>
+      <div class="static-kpis" id="staticAnboKpis"></div>
       <div class="stage" id="stage"><div id="app3"></div><canvas id="cv"></canvas><div id="ovl"></div><div class="tip" id="tip"></div><div id="boot3">3D 运行库未加载（需联网打开），已自动切换为俯视模式</div></div>
       <div class="detail" id="detail"></div>
       <div class="foot">数据来自每日库存日报</div>
@@ -2545,6 +2555,9 @@ function renderDashboard(rawPayload) {
   document.getElementById('kpis').innerHTML = kp.map(function(k) {
     return '<div class="kpi"><h4>' + k[0] + '</h4><div class="v" style="color:' + k[2] + '">' + k[1] + '</div></div>';
   }).join('');
+  if (typeof window.syncStaticAnboKpis === 'function') {
+    window.syncStaticAnboKpis(rawPayload);
+  }
 
   document.getElementById('hdSub').textContent = '';
   ZONES.forEach(function(z) { z.flow = null; if (D.flows && D.flows[z.k]) z.flow = D.flows[z.k]; });
@@ -2556,7 +2569,11 @@ function renderDashboard(rawPayload) {
 
   // ============ 库区库存明细表（支持按日期筛选及前后日快速切换） ============
   var CH_DATES = (D.dayChannels ? Object.keys(D.dayChannels).sort() : []);
-  var tblDate = CH_DATES.length ? CH_DATES[CH_DATES.length - 1] : null;
+  var tblMonth = '';
+  function monthOf(d) { return (d || '').slice(0, 7); }
+  function getTblDates() { return tblMonth ? CH_DATES.filter(function(d) { return monthOf(d) === tblMonth; }) : CH_DATES.slice(); }
+  var tblDates = getTblDates();
+  var tblDate = tblDates.length ? tblDates[tblDates.length - 1] : null;
 
   function getDetailRow(z) {
     var dayMap = (tblDate && D.dayChannels && D.dayChannels[tblDate]) ? D.dayChannels[tblDate] : null;
@@ -2598,11 +2615,18 @@ function renderDashboard(rawPayload) {
   function syncTblControls() {
     var sel = document.getElementById('tblDateSel');
     if (sel && tblDate) sel.value = tblDate;
-    var idx = CH_DATES.indexOf(tblDate);
+    var idx = tblDates.indexOf(tblDate);
     var prevBtn = document.getElementById('tblPrev');
     var nextBtn = document.getElementById('tblNext');
     if (prevBtn) prevBtn.disabled = (idx <= 0);
-    if (nextBtn) nextBtn.disabled = (idx < 0 || idx >= CH_DATES.length - 1);
+    if (nextBtn) nextBtn.disabled = (idx < 0 || idx >= tblDates.length - 1);
+  }
+
+  function fillTblMon() {
+    var s = document.getElementById('tblMonSel'); if (!s) return;
+    var ms = [];
+    CH_DATES.forEach(function(d) { var m = monthOf(d); if (ms.indexOf(m) < 0) ms.push(m); }); ms.sort();
+    s.innerHTML = '<option value="">全部月份</option>' + ms.map(function(m) { return '<option value="' + m + '"' + (m === tblMonth ? ' selected' : '') + '>' + m + '</option>'; }).join('');
   }
 
   function renderTblSel() {
@@ -2610,27 +2634,34 @@ function renderDashboard(rawPayload) {
     if (CH_DATES.length) {
       sel.innerHTML = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
         '<span style="color:var(--sub);font-size:12px">筛选日期：</span>' +
+        '<select id="tblMonSel" class="b" style="padding:4px 10px;font-size:12px"></select>' +
         '<select id="tblDateSel" class="b" style="padding:4px 10px;font-size:12px">' +
-        CH_DATES.map(function(d) { return '<option value="' + d + '"' + (d === tblDate ? ' selected' : '') + '>' + d + '</option>'; }).join('') +
+        tblDates.map(function(d) { return '<option value="' + d + '"' + (d === tblDate ? ' selected' : '') + '>' + d + '</option>'; }).join('') +
         '</select>' +
         '<button class="btn" id="tblPrev">前一天</button>' +
         '<button class="btn" id="tblNext">后一天</button>' +
         '<button class="btn" id="tblLatest">最新日期</button>' +
-        '<span style="color:var(--sub);font-size:11px;margin-left:4px">共 ' + CH_DATES.length + ' 个已缓存日期</span>' +
+        '<span style="color:var(--sub);font-size:11px;margin-left:4px">共 ' + tblDates.length + ' 个已缓存日期</span>' +
         '</div>';
+      fillTblMon();
+      sel.querySelector('#tblMonSel').onchange = function() {
+        tblMonth = this.value; tblDates = getTblDates();
+        if (tblDates.indexOf(tblDate) < 0) tblDate = tblDates.length ? tblDates[tblDates.length - 1] : null;
+        renderTblSel(); renderTbl();
+      };
       sel.querySelector('#tblDateSel').onchange = function() {
         tblDate = this.value; syncTblControls(); renderTbl();
       };
       sel.querySelector('#tblPrev').onclick = function() {
-        var i = CH_DATES.indexOf(tblDate);
-        if (i > 0) { tblDate = CH_DATES[i - 1]; syncTblControls(); renderTbl(); }
+        var i = tblDates.indexOf(tblDate);
+        if (i > 0) { tblDate = tblDates[i - 1]; syncTblControls(); renderTbl(); }
       };
       sel.querySelector('#tblNext').onclick = function() {
-        var i = CH_DATES.indexOf(tblDate);
-        if (i >= 0 && i < CH_DATES.length - 1) { tblDate = CH_DATES[i + 1]; syncTblControls(); renderTbl(); }
+        var i = tblDates.indexOf(tblDate);
+        if (i >= 0 && i < tblDates.length - 1) { tblDate = tblDates[i + 1]; syncTblControls(); renderTbl(); }
       };
       sel.querySelector('#tblLatest').onclick = function() {
-        if (CH_DATES.length) { tblDate = CH_DATES[CH_DATES.length - 1]; syncTblControls(); renderTbl(); }
+        if (tblDates.length) { tblDate = tblDates[tblDates.length - 1]; syncTblControls(); renderTbl(); }
       };
       syncTblControls();
     } else {
@@ -2757,21 +2788,45 @@ function renderDashboard(rawPayload) {
     CARDS.forEach(function(c) {
       c.el = document.createElement('div'); c.el.className = 'card3';
       c.el.innerHTML = '<div class="chd"><span>' + c.lab + '</span><em>' + c.fl + '</em></div>' +
-        '<div class="c2"><div>库存<b class="b1"></b></div><div>件数负载率<b class="b0">—</b></div>' +
+        '<div class="c2"><div>库存<b class="b1"></b></div><div>SKU个数<b class="b0">—</b></div>' +
         '<div>上架<b class="b0 b-in">—</b></div><div>拣货<b class="b0 b-pick">—</b></div></div><div class="cf"></div>';
       ovl.appendChild(c.el);
       c.ln = document.createElement('div'); c.ln.className = 'cline'; ovl.appendChild(c.ln);
     });
+    function updateCardLoadRates() {
+      var anbo = (typeof window.getStaticAnboData === 'function') ? window.getStaticAnboData() : null;
+      var byZone = (anbo && anbo.byZone) ? anbo.byZone : null;
+      CARDS.forEach(function(c) {
+        if (!c.el) return;
+        var q = gsum(c, 'qty'), sk = gsum(c, 'sku');
+        var comboCap = 0, shelfCap = 0;
+        if (byZone) {
+          c.keys.forEach(function(k) {
+            var zc = byZone[String(k || '').toUpperCase()];
+            if (zc) {
+              comboCap += Number(zc.comboMaxQty) || 0;
+              shelfCap += Number(zc.shelf567MaxQty) || 0;
+            }
+          });
+        }
+        var shelfRate = shelfCap > 0 ? ((q / shelfCap) * 100).toFixed(1) + '%' : '—';
+        var comboRate = comboCap > 0 ? ((q / comboCap) * 100).toFixed(1) + '%' : '—';
+        var cfEl = c.el.querySelector('.cf');
+        if (cfEl) {
+          cfEl.textContent ='SKU ' + num(sk) + '· 货架负载 ' + shelfRate +    '· 组合货架负载 ' + comboRate;
+        }
+      });
+    }
     CARDS.forEach(function(c) {
-      var q = gsum(c, 'qty'), bn = gsum(c, 'bins'), sk = gsum(c, 'sku'), sl = 0;
-      c.keys.forEach(function(k) { var z = ZMAP[k]; if (z) sl += z.slots; });
+      var q = gsum(c, 'qty');
       c.el.querySelector('.b1').textContent = num(q) + ' 件';
       var vIn = latestIn[c.lab], vPk = latestPick[c.lab];
       var elIn = c.el.querySelector('.b-in'), elPk = c.el.querySelector('.b-pick');
       if (vIn != null) { elIn.textContent = num(vIn) + ' 件'; elIn.style.color = '#34d399'; }
       if (vPk != null) { elPk.textContent = num(vPk) + ' 件'; elPk.style.color = '#38bdf8'; }
-      c.el.querySelector('.cf').textContent = '占用库位 ' + num(bn) + ' · SKU ' + num(sk) + ' · 货架位 ' + num(sl);
     });
+    updateCardLoadRates();
+    window.refreshWarehouseCardRates = updateCardLoadRates;
   }
   function anchorOf(c) {
     var x = 0, z = 0, n = 0;
@@ -2835,14 +2890,14 @@ function renderDashboard(rawPayload) {
             }
           }
         } else if (isYAYB) {
-          targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 1.5)));
-          targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.12)));
+          targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 1.3)));
+          targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.2)));
         } else if (isYJYI) {
           targetX = Math.max(4, Math.min(W - cw - 12, Math.round(H * 1.2)));
           targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.69)));
         } else {
-          targetX = Math.max(8, Math.min(W - cw - 12, Math.round(H * 0.95)));
-          targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.1)));
+          targetX = Math.max(8, Math.min(W - cw - 12, Math.round(H * 0.87)));
+          targetY = Math.max(8, Math.min(H - ch - 12, Math.round(H * 0.03)));
           var g = 0;
           while (g++ < 26 && placed.some(function(p) {
             return Math.abs(p.x - targetX) < cw + 8 && Math.abs(p.y - targetY) < ch + 8;
@@ -3679,7 +3734,7 @@ async function handleImportedFiles(fileItems) {
 
   // 互联网端默认隐藏导入/缓存按钮
   if (!isLocal && !isAdmin) {
-    ['impDays', 'btnImpDir', 'btnImpFiles', 'btnClearCache'].forEach(id => {
+    ['impDays', 'btnImpDir', 'btnImpFiles', 'btnImpStaticAnbo', 'btnClearCache'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     });
@@ -3732,6 +3787,10 @@ async function handleImportedFiles(fileItems) {
   btnPub.addEventListener('click', () => {
     // 优先读取最新导入的 CURRENT_RAW_PAYLOAD，其次兼容 EMBEDDED
     const payloadObj = window.CURRENT_RAW_PAYLOAD || window.EMBEDDED;
+    if (payloadObj && typeof payloadObj === 'object' && !payloadObj.staticAnbo && typeof window.getStaticAnboData === 'function') {
+      const savedAnbo = window.getStaticAnboData();
+      if (savedAnbo) payloadObj.staticAnbo = savedAnbo;
+    }
     const targetVar = window.CURRENT_RAW_PAYLOAD ? 'CURRENT_RAW_PAYLOAD' : 'EMBEDDED';
 
     if (!payloadObj || typeof payloadObj !== 'object') {
@@ -3770,5 +3829,502 @@ async function handleImportedFiles(fileItems) {
   });
 })();
 </script>
+
+<!-- ===== 静态安博库存（独立 .xlsx 导入 & 库区简图上方 6 标签 & 各区负载率） ===== -->
+<script>
+(function() {
+  var STORAGE_KEY = 'STATIC_ANBO_INVENTORY_V3';
+  var CALC_VERSION = 3;
+  var SHELF_TYPES = { '五层货架': 1, '六层货架': 1, '七层货架': 1 };
+  var DEFAULT_STATIC_ANBO = {"calcVersion": 3, "fileName": "静态安博库位.xlsx", "totalRows": 238225, "maxQtyLoadSum": 28449350.0, "maxSkuLoadSum": 540824.0, "shelfBinCount": 152094, "comboBinCount": 86008, "shelfGroupCount": 6340, "comboGroupCount": 779, "byZone": {"YA": {"comboMaxQty": 253080.0, "shelf567MaxQty": 1710680.0}, "YB": {"comboMaxQty": 426240.0, "shelf567MaxQty": 2506000.0}, "YC": {"comboMaxQty": 372960.0, "shelf567MaxQty": 1918400.0}, "YD": {"comboMaxQty": 319680.0, "shelf567MaxQty": 1639360.0}, "YE": {"comboMaxQty": 213120.0, "shelf567MaxQty": 2135470.0}, "YF": {"comboMaxQty": 213120.0, "shelf567MaxQty": 2959520.0}, "YI": {"comboMaxQty": 182880.0, "shelf567MaxQty": 2420480.0}, "YJ": {"comboMaxQty": 199800.0, "shelf567MaxQty": 2658560.0}, "YK": {"comboMaxQty": 186480.0, "shelf567MaxQty": 2782560.0}, "YL": {"comboMaxQty": 212880.0, "shelf567MaxQty": 2797440.0}, "YM": {"comboMaxQty": 0.0, "shelf567MaxQty": 179440.0}, "YX": {"comboMaxQty": 0.0, "shelf567MaxQty": 0.0}, "YZ": {"comboMaxQty": 0.0, "shelf567MaxQty": 0.0}, "ZI": {"comboMaxQty": 0.0, "shelf567MaxQty": 996000.0}, "ZJ": {"comboMaxQty": 0.0, "shelf567MaxQty": 1146000.0}}, "updatedAt": "内置默认数据（静态安博库位.xlsx）"};
+
+  function decodeXmlEntities(s) {
+    if (!s || s.indexOf('&') < 0) return s;
+    return s.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, function(full, g) {
+      if (g === 'amp') return '&';
+      if (g === 'lt') return '<';
+      if (g === 'gt') return '>';
+      if (g === 'quot') return '"';
+      if (g === 'apos') return "'";
+      if (g.charCodeAt(0) === 35) {
+        var cp = (g.charCodeAt(1) === 120 || g.charCodeAt(1) === 88)
+          ? parseInt(g.slice(2), 16)
+          : parseInt(g.slice(1), 10);
+        return isFinite(cp) ? String.fromCodePoint(cp) : full;
+      }
+      return full;
+    });
+  }
+
+  function colLettersToIdx(letters) {
+    var n = 0;
+    for (var i = 0; i < letters.length; i++) {
+      n = n * 26 + (letters.charCodeAt(i) - 64);
+    }
+    return n - 1;
+  }
+
+  function toNum(v) {
+    if (v === null || v === undefined || v === '') return 0;
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    var s = String(v).replace(/,/g, '').trim();
+    if (!s) return 0;
+    var n = Number(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function normCode(v) {
+    var s = String(v || '').trim();
+    if (!s) return '';
+    return /^\d+$/.test(s) ? String(parseInt(s, 10)) : s;
+  }
+
+  function locateZipEntries(u8) {
+    var view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    var eocd = -1;
+    for (var i = u8.length - 22; i >= Math.max(0, u8.length - 65558); i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('无效的 .xlsx 文件（未找到 ZIP 结束目录）');
+    var cdEntries = view.getUint16(eocd + 10, true);
+    var cdOffset = view.getUint32(eocd + 16, true);
+    var dec = new TextDecoder('utf-8');
+    var p = cdOffset;
+    var entries = {};
+
+    for (var idx = 0; idx < cdEntries; idx++) {
+      if (p + 46 > u8.length || view.getUint32(p, true) !== 0x02014b50) break;
+      var method = view.getUint16(p + 10, true);
+      var compSize = view.getUint32(p + 20, true);
+      var uncompSize = view.getUint32(p + 24, true);
+      var nameLen = view.getUint16(p + 28, true);
+      var extraLen = view.getUint16(p + 30, true);
+      var commentLen = view.getUint16(p + 32, true);
+      var localOffset = view.getUint32(p + 42, true);
+      var name = dec.decode(u8.subarray(p + 46, p + 46 + nameLen));
+      entries[name] = {
+        name: name,
+        method: method,
+        compSize: compSize,
+        uncompSize: uncompSize,
+        localOffset: localOffset
+      };
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+    return entries;
+  }
+
+  async function readZipEntryText(u8, entry) {
+    var view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    var off = entry.localOffset;
+    if (view.getUint32(off, true) !== 0x04034b50) {
+      throw new Error('ZIP 文件头损坏：' + entry.name);
+    }
+    var nameLen = view.getUint16(off + 26, true);
+    var extraLen = view.getUint16(off + 28, true);
+    var dataStart = off + 30 + nameLen + extraLen;
+    var rawSlice = u8.subarray(dataStart, dataStart + entry.compSize);
+
+    var outBytes;
+    if (entry.method === 0) {
+      outBytes = rawSlice;
+    } else if (entry.method === 8) {
+      if (typeof DecompressionStream === 'undefined') {
+        throw new Error('当前浏览器不支持原生 DecompressionStream，请使用新版 Chrome / Edge 浏览器');
+      }
+      var ds = new DecompressionStream('deflate-raw');
+      var writer = ds.writable.getWriter();
+      writer.write(rawSlice);
+      writer.close();
+      var chunks = [];
+      var reader = ds.readable.getReader();
+      var totalLen = 0;
+      while (true) {
+        var step = await reader.read();
+        if (step.done) break;
+        chunks.push(step.value);
+        totalLen += step.value.length;
+      }
+      outBytes = new Uint8Array(totalLen);
+      var pos = 0;
+      for (var i = 0; i < chunks.length; i++) {
+        outBytes.set(chunks[i], pos);
+        pos += chunks[i].length;
+      }
+    } else {
+      throw new Error('不支持的 ZIP 压缩方式：' + entry.method);
+    }
+    return new TextDecoder('utf-8').decode(outBytes);
+  }
+
+  function parseSharedStrings(xml) {
+    var sst = [];
+    if (!xml) return sst;
+    var siRe = /<si\b[^>]*>([\s\S]*?)<\/si>/g;
+    var tRe = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+    var m;
+    while ((m = siRe.exec(xml)) !== null) {
+      var body = m[1];
+      var txt = '';
+      tRe.lastIndex = 0;
+      var tm;
+      while ((tm = tRe.exec(body)) !== null) {
+        txt += decodeXmlEntities(tm[1]);
+      }
+      sst.push(txt);
+    }
+    return sst;
+  }
+
+  function normHeader(s) {
+    return String(s || '').replace(/[\s\u3000]+/g, '').toLowerCase();
+  }
+
+  async function resolveSheet1Entry(u8, entries) {
+    // 优先通过 xl/workbook.xml 与 xl/_rels/workbook.xml.rels 按名称精确查找 "sheet1"（不区分大小写）
+    try {
+      var wbEntry = entries['xl/workbook.xml'];
+      var relsEntry = entries['xl/_rels/workbook.xml.rels'];
+      if (wbEntry && relsEntry) {
+        var wbXml = await readZipEntryText(u8, wbEntry);
+        var relsXml = await readZipEntryText(u8, relsEntry);
+        var relMap = {};
+        var relRe = /<Relationship\b([^>]*?)\/?>/g;
+        var rm;
+        while ((rm = relRe.exec(relsXml)) !== null) {
+          var attrs = rm[1] || '';
+          var idM = /\bId="([^"]+)"/.exec(attrs);
+          var tgtM = /\bTarget="([^"]+)"/.exec(attrs);
+          if (idM && tgtM) relMap[idM[1]] = tgtM[1];
+        }
+        var shRe = /<sheet\b([^>]*?)\/?>/g;
+        var sm;
+        while ((sm = shRe.exec(wbXml)) !== null) {
+          var sattrs = sm[1] || '';
+          var nameM = /\bname="([^"]+)"/i.exec(sattrs);
+          var ridM = /\br:id="([^"]+)"/i.exec(sattrs);
+          if (nameM && ridM && decodeXmlEntities(nameM[1]).trim().toLowerCase() === 'sheet1') {
+            var target = relMap[ridM[1]];
+            if (target) {
+              var cleanTarget = target.replace(/^\/+/, '');
+              if (cleanTarget.indexOf('xl/') !== 0) cleanTarget = 'xl/' + cleanTarget;
+              if (entries[cleanTarget]) return entries[cleanTarget];
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 兜底：直接读取 xl/worksheets/sheet1.xml 或第一个 sheet*.xml
+    if (entries['xl/worksheets/sheet1.xml']) return entries['xl/worksheets/sheet1.xml'];
+    var sheetKeys = Object.keys(entries).filter(function(k) {
+      return /^xl\/worksheets\/sheet\d+\.xml$/i.test(k);
+    }).sort();
+    return sheetKeys.length ? entries[sheetKeys[0]] : null;
+  }
+
+  async function parseStaticAnboXlsx(arrayBuffer, fileName) {
+    var u8 = new Uint8Array(arrayBuffer);
+    var entries = locateZipEntries(u8);
+
+    var sheetEntry = await resolveSheet1Entry(u8, entries);
+    if (!sheetEntry) {
+      throw new Error('未在文件中找到 sheet1 工作表');
+    }
+
+    var sst = [];
+    if (entries['xl/sharedStrings.xml']) {
+      var sstXml = await readZipEntryText(u8, entries['xl/sharedStrings.xml']);
+      sst = parseSharedStrings(sstXml);
+    }
+    var sheetXml = await readZipEntryText(u8, sheetEntry);
+
+    // 默认列索引（0-based）：A=0(whs_id), B=1(zone_id), C=2(pathway_id), D=3(segment_id), I=8, K=10, N=13
+    var colWhs = 0;
+    var colZone = 1;
+    var colPathway = 2;
+    var colSegment = 3;
+    var colQtyCap = 13;
+    var colSkuCap = 8;
+    var colRackType = 10;
+
+    var maxQtyLoadSum = 0;
+    var maxSkuLoadSum = 0;
+    var shelfBinCount = 0;
+    var comboBinCount = 0;
+    var shelfGroups = new Set();
+    var comboGroups = new Set();
+    var byZone = {};
+    var dataRowCount = 0;
+    var headerParsed = false;
+
+    var rowRe = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
+    var cellRe = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    var vRe = /<v\b[^>]*>([\s\S]*?)<\/v>/;
+    var tInlineRe = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+    var rAttrRe = /\br="([A-Z]+)\d+"/i;
+    var tAttrRe = /\bt="([^"]+)"/i;
+
+    var rm;
+    while ((rm = rowRe.exec(sheetXml)) !== null) {
+      var rowXml = rm[1];
+      var cells = Object.create(null);
+      var maxCol = -1;
+      var autoCol = 0;
+
+      cellRe.lastIndex = 0;
+      var cm;
+      while ((cm = cellRe.exec(rowXml)) !== null) {
+        var attrs = cm[1] || '';
+        var inner = cm[2] || '';
+        var rMatch = rAttrRe.exec(attrs);
+        var colIdx = rMatch ? colLettersToIdx(rMatch[1].toUpperCase()) : autoCol;
+        autoCol = colIdx + 1;
+        if (colIdx > maxCol) maxCol = colIdx;
+
+        var tMatch = tAttrRe.exec(attrs);
+        var cType = tMatch ? tMatch[1] : '';
+        var val = '';
+
+        if (cType === 's') {
+          var vm = vRe.exec(inner);
+          if (vm) {
+            var sIdx = parseInt(vm[1], 10);
+            val = (sIdx >= 0 && sIdx < sst.length) ? sst[sIdx] : '';
+          }
+        } else if (cType === 'inlineStr') {
+          tInlineRe.lastIndex = 0;
+          var itm;
+          while ((itm = tInlineRe.exec(inner)) !== null) {
+            val += decodeXmlEntities(itm[1]);
+          }
+        } else {
+          var vm2 = vRe.exec(inner);
+          if (vm2) val = decodeXmlEntities(vm2[1]);
+        }
+
+        cells[colIdx] = val;
+      }
+
+      if (maxCol < 0) continue;
+
+      if (!headerParsed) {
+        headerParsed = true;
+        for (var c = 0; c <= maxCol; c++) {
+          var h = normHeader(cells[c]);
+          if (!h) continue;
+          if (h === '库位最大件数' || h.indexOf('库位最大件数') >= 0) colQtyCap = c;
+          else if (h === '库位最大sku个数' || h.indexOf('库位最大sku') >= 0 || h === '最大sku个数') colSkuCap = c;
+          else if (h === '货架类型' || h.indexOf('货架类型') >= 0) colRackType = c;
+          else if (h === 'whs_id' || h === 'whsid') colWhs = c;
+          else if (h === 'zone_id' || h === 'zoneid') colZone = c;
+          else if (h === 'pathway_id' || h === 'pathwayid') colPathway = c;
+          else if (h === 'segment_id' || h === 'segmentid') colSegment = c;
+        }
+        continue;
+      }
+
+      // 跳过空行
+      var hasVal = false;
+      for (var k in cells) {
+        if (String(cells[k] || '').trim() !== '') { hasVal = true; break; }
+      }
+      if (!hasVal) continue;
+
+      dataRowCount += 1;
+      var qtyCap = toNum(cells[colQtyCap]);
+      maxQtyLoadSum += qtyCap;
+      maxSkuLoadSum += toNum(cells[colSkuCap]);
+
+      var rackType = String(cells[colRackType] || '').trim();
+      var whsId = colWhs >= 0 ? String(cells[colWhs] || '').trim() : '';
+      var zoneId = colZone >= 0 ? String(cells[colZone] || '').trim().toUpperCase() : '';
+      var pathwayId = colPathway >= 0 ? normCode(cells[colPathway]) : '';
+      var segmentId = colSegment >= 0 ? normCode(cells[colSegment]) : '';
+      var groupKey = (zoneId && pathwayId && segmentId)
+        ? [whsId, zoneId, pathwayId, segmentId].filter(Boolean).join('-')
+        : '';
+
+      if (zoneId && !byZone[zoneId]) {
+        byZone[zoneId] = { comboMaxQty: 0, shelf567MaxQty: 0 };
+      }
+
+      if (SHELF_TYPES[rackType]) {
+        shelfBinCount += 1;
+        if (groupKey) shelfGroups.add(groupKey);
+        if (zoneId) byZone[zoneId].shelf567MaxQty += qtyCap;
+      } else if (rackType === '组合货架') {
+        comboBinCount += 1;
+        if (groupKey) comboGroups.add(groupKey);
+        if (zoneId) byZone[zoneId].comboMaxQty += qtyCap;
+      }
+    }
+
+    Object.keys(byZone).forEach(function(zKey) {
+      byZone[zKey].comboMaxQty = Math.round(byZone[zKey].comboMaxQty * 100) / 100;
+      byZone[zKey].shelf567MaxQty = Math.round(byZone[zKey].shelf567MaxQty * 100) / 100;
+    });
+
+    return {
+      calcVersion: CALC_VERSION,
+      fileName: fileName || '静态安博库位.xlsx',
+      totalRows: dataRowCount,
+      maxQtyLoadSum: Math.round(maxQtyLoadSum * 100) / 100,
+      maxSkuLoadSum: Math.round(maxSkuLoadSum * 100) / 100,
+      shelfBinCount: shelfBinCount,
+      comboBinCount: comboBinCount,
+      shelfGroupCount: shelfGroups.size,
+      comboGroupCount: comboGroups.size,
+      byZone: byZone,
+      updatedAt: new Date().toLocaleString()
+    };
+  }
+
+  function loadSavedStaticAnbo() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return (parsed && parsed.calcVersion === CALC_VERSION) ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveStaticAnbo(data) {
+    try {
+      if (data) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      else localStorage.removeItem(STORAGE_KEY);
+    } catch (_) {}
+  }
+
+  function fmtVal(n, hasData) {
+    if (!hasData) return '—';
+    var num = Number(n) || 0;
+    return num.toLocaleString();
+  }
+
+  function renderStaticAnboKpis(data) {
+    var box = document.getElementById('staticAnboKpis');
+    if (box) {
+      var hasData = !!(data && typeof data === 'object' && data.calcVersion === CALC_VERSION);
+      var tip = hasData
+        ? ('来源：' + (data.fileName || '静态安博库位') + '（共 ' + (data.totalRows || 0).toLocaleString() + ' 行，按 whs-zone-pathway-segment 统计，更新于 ' + (data.updatedAt || '') + '）')
+        : '尚未导入最新版静态安博库存（点击右上角“导入静态安博库存”选择独立 .xlsx 文件）';
+
+      // 严格按 1 -> 6 从左到右排列
+      var items = [
+        ['库区最大负载件数', fmtVal(hasData ? data.maxQtyLoadSum : 0, hasData), 'var(--yellow)'],
+        ['最大SKU负载', fmtVal(hasData ? data.maxSkuLoadSum : 0, hasData), 'var(--bule)'],
+        ['货架库位数', fmtVal(hasData ? data.shelfBinCount : 0, hasData), 'var(--green)'],
+        ['组合货架库位数', fmtVal(hasData ? data.comboBinCount : 0, hasData), 'var(--purple)'],
+        ['货架组数', fmtVal(hasData ? data.shelfGroupCount : 0, hasData), 'var(--bule)'],
+        ['组合货架组数', fmtVal(hasData ? data.comboGroupCount : 0, hasData), 'var(--green)']
+      ];
+
+      box.innerHTML = items.map(function(it) {
+        return '<div class="kpi" title="' + tip.replace(/"/g, '&quot;') + '">' +
+          '<h4>' + it[0] + '</h4>' +
+          '<div class="v" style="color:' + it[2] + '">' + it[1] + '</div>' +
+        '</div>';
+      }).join('');
+    }
+    if (typeof window.refreshWarehouseCardRates === 'function') {
+      window.refreshWarehouseCardRates();
+    }
+  }
+
+  window.getStaticAnboData = function() {
+    var payloadAnbo = window.CURRENT_RAW_PAYLOAD && window.CURRENT_RAW_PAYLOAD.staticAnbo;
+    if (payloadAnbo && payloadAnbo.calcVersion === CALC_VERSION) {
+      return payloadAnbo;
+    }
+    return loadSavedStaticAnbo() || DEFAULT_STATIC_ANBO;
+  };
+
+  window.syncStaticAnboKpis = function(rawPayload) {
+    var payloadAnbo = (rawPayload && rawPayload.staticAnbo && rawPayload.staticAnbo.calcVersion === CALC_VERSION)
+      ? rawPayload.staticAnbo
+      : null;
+    var data = payloadAnbo || loadSavedStaticAnbo() || DEFAULT_STATIC_ANBO;
+    if (rawPayload && typeof rawPayload === 'object') {
+      if (data) rawPayload.staticAnbo = data;
+      else if (rawPayload.staticAnbo) delete rawPayload.staticAnbo;
+    }
+    renderStaticAnboKpis(data);
+  };
+
+  function initStaticAnboUI() {
+    window.syncStaticAnboKpis(window.CURRENT_RAW_PAYLOAD);
+
+    var btn = document.getElementById('btnImpStaticAnbo');
+    var inp = document.getElementById('inpStaticAnbo');
+    if (btn && inp) {
+      btn.addEventListener('click', function() { inp.click(); });
+      inp.addEventListener('change', async function(ev) {
+        var file = ev.target.files && ev.target.files[0];
+        inp.value = '';
+        if (!file) return;
+
+        var oldTxt = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '解析中...';
+        try {
+          var buf = await file.arrayBuffer();
+          var parsed = await parseStaticAnboXlsx(buf, file.name);
+          saveStaticAnbo(parsed);
+          if (window.CURRENT_RAW_PAYLOAD && typeof window.CURRENT_RAW_PAYLOAD === 'object') {
+            window.CURRENT_RAW_PAYLOAD.staticAnbo = parsed;
+            if (typeof LocalStore !== 'undefined' && typeof LocalStore.save === 'function') {
+              try { await LocalStore.save(window.CURRENT_RAW_PAYLOAD); } catch (_) {}
+            }
+          }
+          renderStaticAnboKpis(parsed);
+          if (typeof showToast === 'function') {
+            showToast(
+              '<b>静态安博库存导入成功！</b><br>' +
+              '文件：' + parsed.fileName + '（共 ' + parsed.totalRows.toLocaleString() + ' 行）<br>' +
+              '最大负载件数：' + parsed.maxQtyLoadSum.toLocaleString() +
+              ' · 最大SKU负载：' + parsed.maxSkuLoadSum.toLocaleString() +
+              ' · 货架组数：' + parsed.shelfGroupCount.toLocaleString() +
+              ' · 组合货架组数：' + parsed.comboGroupCount.toLocaleString(),
+              5200
+            );
+          }
+        } catch (err) {
+          console.error(err);
+          if (typeof showToast === 'function') {
+            showToast('<span style="color:#ff7b7b"><b>静态安博库存解析失败：</b>' + (err && err.message ? err.message : String(err)) + '</span>', 5200);
+          } else {
+            alert('静态安博库存解析失败：' + (err && err.message ? err.message : String(err)));
+          }
+        } finally {
+          btn.disabled = false;
+          btn.textContent = oldTxt;
+        }
+      });
+    }
+
+    // 清空缓存时同步清理用户导入的静态安博缓存，并恢复内置默认基准
+    var btnClear = document.getElementById('btnClearCache');
+    if (btnClear) {
+      btnClear.addEventListener('click', function() {
+        saveStaticAnbo(null);
+        if (window.CURRENT_RAW_PAYLOAD && window.CURRENT_RAW_PAYLOAD.staticAnbo) {
+          delete window.CURRENT_RAW_PAYLOAD.staticAnbo;
+        }
+        renderStaticAnboKpis(DEFAULT_STATIC_ANBO);
+      });
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initStaticAnboUI);
+  } else {
+    initStaticAnboUI();
+  }
+})();
+</script>
+
 </body>
 </html>
