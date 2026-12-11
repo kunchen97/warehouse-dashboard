@@ -8,13 +8,13 @@
 :root{--bg:#070f1d;--panel:#0d1b31;--line:#1d3a66;--txt:#d9e6f5;--sub:#7d90aa;--acc:#3d8bff;--green:#25c07f;--yellow:#f0b429;--purple:#a06bff}
 body.light{--bg:#f2f5f9;--panel:#fff;--line:#e4e9f2;--txt:#22303f;--sub:#8b98a9}
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--txt);font:13px/1.5 "Microsoft YaHei",sans-serif;padding-top:46px}
-header{position:fixed;top:0;left:0;right:0;height:44px;display:flex;align-items:center;gap:10px;padding:0 14px;background:rgba(7,15,29,.94);border-bottom:1px solid var(--line);z-index:99;flex-wrap:wrap}
+body{background:var(--bg);color:var(--txt);font:13px/1.5 "Microsoft YaHei",sans-serif;padding-top:0}
+header{position:relative;height:44px;display:flex;align-items:center;gap:10px;padding:0 14px;background:rgba(7,15,29,.94);border-bottom:1px solid var(--line);z-index:99;flex-wrap:nowrap}
 body.light header{background:#fff}
 .logo{font-size:15px;font-weight:700;white-space:nowrap}
 .logo span{font-size:12px;color:var(--sub);font-weight:400}
-.src{font-size:11px;color:var(--sub);white-space:nowrap}
-.hdr-r{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.src{font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}
+.hdr-r{margin-left:auto;display:flex;gap:6px;flex-wrap:nowrap;flex:0 0 auto}
 .btn{font-size:11px;padding:4px 10px;border-radius:5px;border:1px solid var(--line);background:var(--panel);color:var(--txt);cursor:pointer}
 .btn.on{border-color:var(--acc);color:#fff;background:rgba(61,139,255,.25)}
 .wrap{max-width:1680px;margin:0 auto;padding:12px 14px}
@@ -134,17 +134,13 @@ body.light #impModal .im-sub{color:#5c6f84}
     <button class="btn" id="f2">二楼 2F</button>
     <button class="btn" id="btn3D">立体图</button>
     <button class="btn" id="btnPlan">顶视图</button>
-    <button class="btn" id="rot">自动旋转</button>
-    <button class="btn" id="full">全屏</button>
     <button class="btn" id="theme">浅色</button>
     <span style="width:1px;height:16px;background:var(--line);margin:0 2px"></span>
     <select class="imp-opt" id="impDays" title="限制仅解析最近 N 天以提速（历史多月数据可切换为全部日期）"><option value="30" selected>近30天</option><option value="60">近60天</option><option value="90">近90天</option><option value="0">全部日期</option></select>
     <button class="btn imp" id="btnImpDir" title="流式增量导入整个文件夹（自动跳过未变更历史文件，不卡顿）">导入文件夹</button>
-    <button class="btn imp" id="btnImpFiles" title="选择一个或多个库存/流水 .xlsx 文件">导入Excel</button>
     <button class="btn imp" id="btnImpStaticAnbo" title="独立导入静态安博库存 .xlsx 文件（读取 sheet1 负载与货架数据）">导入静态安博库存</button>
     <button class="btn warn" id="btnClearCache" title="清除浏览器本地缓存并恢复内置快照">清空缓存</button>
     <input type="file" id="inpDir" webkitdirectory directory multiple style="display:none">
-    <input type="file" id="inpFiles" accept=".xlsx" multiple style="display:none">
     <input type="file" id="inpStaticAnbo" accept=".xlsx" style="display:none">
   </div>
 </header>
@@ -2733,19 +2729,54 @@ function renderDashboard(rawPayload) {
   document.getElementById('src').textContent =
     (D.liveFile
       ? ('数据源：' + D.liveFile + '（' + (D.liveUpdated || '') + '）')
-      : '内置示例快照（可点击右上角“导入文件夹 / 导入Excel”更新并持久化至浏览器）') +
+      : '内置示例快照（可点击右上角“导入文件夹”更新并持久化至浏览器）') +
     ' · 数据日期 ' + D.dataDate;
 
+  // ===== 每日最新业务指标：当日拣货(不含退供)、当日上架、货架负载、组合盒负载 =====
+  var latestDay = (rawPayload && rawPayload.daily && rawPayload.daily.length)
+    ? rawPayload.daily[rawPayload.daily.length - 1] : null;
+  var dayPick = latestDay ? (latestDay.picking != null ? latestDay.picking : 0) : null;
+  var dayPut  = latestDay ? (latestDay.putaway != null ? latestDay.putaway : 0) : null;
+
+  // 最新一天库存按库位类型拆分：货架类(五/六/七层) 与 组合盒类
+  var shelfQty = 0, comboQty = 0, shelfOk = false, comboOk = false;
+  ZONES.forEach(function(z) {
+    if (z.qtyShelf != null) { shelfQty += Number(z.qtyShelf) || 0; shelfOk = true; }
+    if (z.qtyCombo != null) { comboQty += Number(z.qtyCombo) || 0; comboOk = true; }
+  });
+
+  // 分母：静态安博同类别的库位最大件数
+  var anboForKpi = (rawPayload && rawPayload.staticAnbo && rawPayload.staticAnbo.byZone)
+    ? rawPayload.staticAnbo
+    : ((typeof window.getStaticAnboData === 'function') ? window.getStaticAnboData() : null);
+  var shelfCap = 0, comboCap = 0;
+  if (anboForKpi && anboForKpi.byZone) {
+    Object.keys(anboForKpi.byZone).forEach(function(k) {
+      var zc = anboForKpi.byZone[k] || {};
+      shelfCap += Number(zc.shelf567MaxQty) || 0;
+      comboCap += Number(zc.comboMaxQty) || 0;
+    });
+  }
+  var shelfRate = (shelfOk && shelfCap > 0) ? ((shelfQty / shelfCap) * 100).toFixed(1) + '%' : '—';
+  var comboRate = (comboOk && comboCap > 0) ? ((comboQty / comboCap) * 100).toFixed(1) + '%' : '—';
+  var shelfTip = (shelfOk && shelfCap > 0)
+    ? ('五/六/七层货架库存件数 ' + num(Math.round(shelfQty)) + ' ÷ 静态安博五/六/七层货架库位最大件数 ' + num(Math.round(shelfCap)) + '；地堆位、差异库位、未匹配库位不计入')
+    : '暂无五/六/七层货架库存拆分数据（需导入静态安博库位表与库存明细后自动计算）';
+  var comboBoxTip = (comboOk && comboCap > 0)
+    ? ('组合盒库存件数 ' + num(Math.round(comboQty)) + ' ÷ 静态安博组合盒库位最大件数 ' + num(Math.round(comboCap)) + '；地堆位、差异库位、未匹配库位不计入')
+    : '暂无组合盒库存拆分数据（需导入静态安博库位表与库存明细后自动计算）';
+
   var kp = [
-    ['总在库件数', num(T.qty), 'var(--yellow)'],
-    ['SKU总数', num(T.sku), 'var(--bule)'],
-    ['占用库位', num(T.bins), 'var(--bule)'],
-    ['可用量', num(T.avail), 'var(--green)'],
-    ['锁定量', num(T.lock), 'var(--purple)'],
-    ['在库库区数', ZONES.length, 'var(--bule)']
+    ['总在库件数', num(T.qty), 'var(--yellow)', ''],
+    ['SKU总数', num(T.sku), 'bule', ''],
+    ['拣货件数', dayPick == null ? '—' : num(dayPick), 'red', '来源：当日业务流水 PICKING + OUTBOUND_ORDER，不含退供件数'],
+    ['上架件数', dayPut == null ? '—' : num(dayPut), 'var(--green)', '来源：当日业务流水 PUT_AWAY 的上架件数'],
+    ['货架负载率', shelfRate, 'var(--purple)', shelfTip],
+    ['组合盒负载率', comboRate, 'blue', comboBoxTip]
   ];
   document.getElementById('kpis').innerHTML = kp.map(function(k) {
-    return '<div class="kpi"><h4>' + k[0] + '</h4><div class="v" style="color:' + k[2] + '">' + k[1] + '</div></div>';
+    var tt = k[3] ? ' title="' + String(k[3]).replace(/"/g, '&quot;') + '"' : '';
+    return '<div class="kpi"' + tt + '><h4>' + k[0] + '</h4><div class="v" style="color:' + k[2] + '">' + k[1] + '</div></div>';
   }).join('');
   if (typeof window.syncStaticAnboKpis === 'function') {
     window.syncStaticAnboKpis(rawPayload);
@@ -3568,10 +3599,7 @@ function renderDashboard(rawPayload) {
   document.getElementById('btn3D').onclick = function() { this.classList.add('on'); document.getElementById('btnPlan').classList.remove('on'); view = '3d'; fit(); };
   document.getElementById('btnPlan').onclick = function() { this.classList.add('on'); document.getElementById('btn3D').classList.remove('on'); view = 'plan'; fit(); };
   window._autoRotFlag = false;
-  document.getElementById('rot').classList.remove('on');
-  document.getElementById('rot').onclick = function() { rot = !rot; window._autoRotFlag = rot; this.classList.toggle('on', rot); };
   document.getElementById('gotoDetail').onclick = function() { document.getElementById('tbl').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
-  document.getElementById('full').onclick = function() { if (document.fullscreenElement) document.exitFullscreen(); else document.getElementById('wrap').requestFullscreen(); setTimeout(resize, 300); };
   document.getElementById('theme').onclick = function() { document.body.classList.toggle('light'); this.textContent = document.body.classList.contains('light') ? '深色' : '浅色'; };
 
   function boot3d() {
@@ -3970,11 +3998,9 @@ async function handleImportedFiles(fileItems) {
 
 (function initApp() {
   var btnDir = document.getElementById('btnImpDir');
-  var btnFiles = document.getElementById('btnImpFiles');
   var btnClear = document.getElementById('btnClearCache');
   var btnCancel = document.getElementById('btnCancelImp');
   var inpDir = document.getElementById('inpDir');
-  var inpFiles = document.getElementById('inpFiles');
   var dropMask = document.getElementById('dropMask');
 
   btnCancel.onclick = function() {
@@ -4023,22 +4049,12 @@ async function handleImportedFiles(fileItems) {
     inpDir.click();
   };
 
-  btnFiles.onclick = function() {
-    try {
-      inpFiles.value = '';
-      inpFiles.click();
-    } catch (err) {
-      showToast('<span style="color:#ff7b7b">无法打开文件选择框：' + (err && err.message ? err.message : err) +
-        '<br>请改用「导入文件夹」，或把 Excel 直接拖拽到大屏窗口中。</span>', 7000);
-    }
-  };
   inpDir.onchange = function(e) { handleImportedFiles(Array.from(e.target.files || [])); };
-  inpFiles.onchange = function(e) { handleImportedFiles(Array.from(e.target.files || [])); };
 
   // 兜底：若个别浏览器下 input.click() 被拦截，监听按钮自身的文件选择结果
   if (inpDir.addEventListener) {
     inpDir.addEventListener('cancel', function() {
-      showToast('已取消文件夹选择。可改用「导入Excel」或直接拖拽文件/文件夹到大屏窗口。', 4000);
+      showToast('已取消文件夹选择。可直接把 Excel 文件或文件夹拖拽到大屏窗口中导入。', 4000);
     });
   }
 
@@ -4052,7 +4068,7 @@ async function handleImportedFiles(fileItems) {
     showToast('已清空浏览器本地缓存与文件指纹记录，恢复为内置初始快照。', 3500);
   };
 
-  // 全屏拖拽导入支持（同时支持拖入多份 Excel 或直接拖入整个文件夹）
+  // 窗口拖拽导入支持（同时支持拖入多份 Excel 或直接拖入整个文件夹）
   var dragCounter = 0;
   window.addEventListener('dragenter', function(e) {
     e.preventDefault();
@@ -4104,7 +4120,7 @@ async function handleImportedFiles(fileItems) {
 
   // 互联网端默认隐藏导入/缓存按钮
   if (!isLocal && !isAdmin) {
-    ['impDays', 'btnImpDir', 'btnImpFiles', 'btnImpStaticAnbo', 'btnClearCache'].forEach(id => {
+    ['impDays', 'btnImpDir', 'btnImpStaticAnbo', 'btnClearCache'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     });
